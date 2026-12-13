@@ -2,6 +2,7 @@
    string.h - ISO header for string library functions
 
    Copyright (C) 1998, Sandeep Dutta
+   Copyright (C) 2004, Vangelis Rokas, vrokas AT otenet.gr
    Copyright (C) 2009-2025, Philipp Klaus Krause pkk@spth.de, philipp@colecovision.eu
    Copyright (C) 2025, Gabriele Gorla
 
@@ -55,8 +56,12 @@ typedef int errno_t;
 
 #endif
 
-#if defined(__SDCC_mcs51) || defined(__SDCC_ds390) || defined(__SDCC_mos6502) || defined(__SDCC_mos65c02) || defined(__SDCC_huc6280)
+// Types/Specifiers for different targets
+#if defined(__SDCC_mcs51) || defined(__SDCC_ds390) || defined(__SDCC_mos6502) || defined(__SDCC_mos65c02) || defined(__SDCC_huc6280) || defined(__SDCC_pic14) || defined(__SDCC_pic16)
 #define __SDCC_BROKEN_STRING_FUNCTIONS
+#define STD_STRING_TYPE char
+#else
+#define STD_STRING_TYPE int
 #endif
 
 #undef _NEAR
@@ -66,12 +71,18 @@ typedef int errno_t;
 #define _NEAR
 #endif
 
+#if defined(__SDCC_pic14) || defined(__SDCC_pic16)
+#define _STRING_SPEC	__data
+#else
+#define _STRING_SPEC
+#endif
+
 // The function prototypes are ordered as in the ISO C11 standard.
 
 // C90 Copying functions (ISO C23 7.28.2)
 
 #if __STDC_VERSION__ >= 199901L
-void *memccpy (void *restrict dst, const void *restrict src, int c, size_t n);
+void *memccpy (void *restrict dst, const void *restrict src, STD_STRING_TYPE c, size_t n);
 #endif
 
 #if __STDC_VERSION__ >= 199901L
@@ -98,8 +109,8 @@ extern char *strcpy (char dest[restrict static 1], const char src[restrict stati
 #else
 extern char *strcpy (char *dest, const char *_NEAR src);
 #endif
-
 #endif
+
 #if __STDC_VERSION__ >= 199901L
 extern char *strncpy (char *restrict dest, const char *restrict src, size_t n);
 #else
@@ -121,12 +132,26 @@ extern char *strcat (char *dest, const char *src);
 extern char *strncat (char * dest, const char *src, size_t n);
 #endif
 
-// Comparison functions (ISo C23 7.28.4)
+// Comparison functions (ISO C23 7.28.4)
 extern int memcmp (const void *s1, const void *_NEAR s2, _NEAR size_t n);
+#if defined(__SDCC_z80) || defined (__SDCC_z80n) || defined(__SDCC_z180) || defined(__SDCC_r800)
+#if __STDC_VERSION__ >= 199901L
+extern int strcmp (const char s1[static 1], const char s2[static 1]) __preserves_regs(c, b, iyl, iyh);
+#else
+extern int strcmp (const char *s1, const char *_NEAR s2) __preserves_regs(c, b, iyl, iyh);
+#endif
+#elif defined(__SDCC_r2k) || defined (__SDCC_r2ka) || defined(__SDCC_r3ka) || defined(__SDCC_r4k) || defined(__SDCC_r5k) || defined(__SDCC_r6k)
+#if __STDC_VERSION__ >= 199901L
+extern int strcmp (const char s1[static 1], const char s2[static 1]) __preserves_regs(c, b);
+#else
+extern int strcmp (const char *s1, const char *_NEAR s2) __preserves_regs(c, b);
+#endif
+#else
 #if __STDC_VERSION__ >= 199901L
 extern int strcmp (const char s1[static 1], const char s2[static 1]);
 #else
 extern int strcmp (const char *s1, const char *_NEAR s2);
+#endif
 #endif
 #define strcoll(s1, s2) strcmp(s1, s2)
 /*int strcoll(const char *s1, const char *s2) {return strcmp(s1, s2);}*/
@@ -136,21 +161,16 @@ extern size_t strxfrm (char *dest, const char *src, size_t n);
 // Search functions (ISO C23 7.28.5)
 
 // C90 memchr (ISO C23 7.28.5.2)
-extern void *memchr (const void *s, int c, size_t n);
+extern void *memchr (const void *s, STD_STRING_TYPE c, size_t n);
+
+// memrchr (GNU/POSIX extension, not part of ISO C)
+extern void *memrchr(const void *s, STD_STRING_TYPE c, size_t n);
 
 // C90 strchr (ISO C23 7.28.5.3)
-#ifdef __SDCC_BROKEN_STRING_FUNCTIONS
 #if __STDC_VERSION__ >= 199901L
-extern char *strchr (const char s[static 1], _NEAR char c); // c should be int according to standard.
+extern char *strchr (const char s[static 1], _NEAR STD_STRING_TYPE c);
 #else
-extern char *strchr (const char *s, _NEAR char c); // c should be int according to standard.
-#endif
-#else
-#if __STDC_VERSION__ >= 199901L
-extern char *strchr (const char s[static 1], int c);
-#else
-extern char *strchr (const char *s, int c);
-#endif
+extern char *strchr (const char *s, _NEAR STD_STRING_TYPE c);
 #endif
 
 // C90 strcspn (ISO C23 7.28.5.4)
@@ -168,18 +188,10 @@ extern char *strpbrk(const char *s, const char *accept);
 #endif
 
 // C90 strrchr (ISO C23 7.28.5.6)
-#ifdef __SDCC_BROKEN_STRING_FUNCTIONS
 #if __STDC_VERSION__ >= 199901L
-extern char *strrchr(const char s[static 1], _NEAR char c); // c should be int according to standard.
+extern char *strrchr(const char s[static 1], _NEAR STD_STRING_TYPE c);
 #else
-extern char *strrchr(const char *s, _NEAR char c); // c should be int according to standard.
-#endif
-#else
-#if __STDC_VERSION__ >= 199901L
-extern char *strrchr(const char s[static 1], int c);
-#else
-extern char *strrchr(const char *s, int c);
-#endif
+extern char *strrchr(const char *s, _NEAR STD_STRING_TYPE c);
 #endif
 
 // C90 strspn (ISO C23 7.28.5.7)
@@ -203,14 +215,12 @@ extern char *strtok (char *restrict str, const char delim[restrict static 1]);
 extern char *strtok (char *str, const char *delim);
 #endif
 
-// Miscanelleous functions (ISo C23 7.28.6)
-#ifdef __SDCC_BROKEN_STRING_FUNCTIONS
-extern void *memset (void *s, _NEAR unsigned char c, _NEAR size_t n); // c should be int according to standard.
-#else
-extern void *memset (void *s, int c, size_t n);
-#endif
+// Miscanelleous functions (ISO C23 7.28.6)
+extern void *memset (void *s, _NEAR STD_STRING_TYPE c, _NEAR size_t n);
 
-extern void *memset_explicit (void *s, int c, size_t n);
+//void *memset (_STRING_SPEC void *, unsigned char, size_t );
+
+extern void *memset_explicit (void *s, STD_STRING_TYPE c, size_t n);
 
 /* extern char *strerror(int errnum); */
 #if defined(__SDCC_z80) || defined (__SDCC_z80n) || defined(__SDCC_z180) || defined(__SDCC_tlcs90) || defined(__SDCC_ez80) || defined(__SDCC_r800)
@@ -281,13 +291,25 @@ extern size_t strlen (const char *s);
 // C2y length function
 extern size_t strnlen (const char *s, size_t n);
 
-// Non-standard, but very common extension strsep
-char *strsep(char **restrict sp, const char *restrict delim);
+// strsep (BSD/POSIX extension, not part of ISO C)
+#if __STDC_VERSION__ >= 199901L
+extern char *strsep (char **restrict sp, const char *restrict delim);
+#else
+extern char *strsep (char **sp, const char *delim);
+#endif
 
 #ifdef __SDCC_ds390
 extern void __xdata *memcpyx(void __xdata *, void __xdata *, int) __naked;
 #endif
 
+#ifdef __SDCC_pic16
+const __code void *memchrpgm(const __code void *, char, size_t);
+__data void *memchrram(__data void *, char, size_t);
+__data void *memcpypgm2ram(__data void *, __code void *, size_t);
+__data void *memcpyram2ram(__data void *, __data void *, size_t);
+#endif
+
+// port specific builtins
 #if defined(__SDCC_z80) || defined (__SDCC_z80n) || defined(__SDCC_z180) || defined(__SDCC_r2k) || defined(__SDCC_r2ka) || defined(__SDCC_r3ka) || defined(__SDCC_r4k) || defined(__SDCC_r5k) || defined(__SDCC_r6k) || defined (__SDCC_ez80) || defined(__SDCC_r800)
 #define memcpy(dst, src, n) __builtin_memcpy(dst, src, n)
 #define strcpy(dst, src) __builtin_strcpy(dst, src)
@@ -300,7 +322,7 @@ extern void __xdata *memcpyx(void __xdata *, void __xdata *, int) __naked;
 #endif
 #define memset(dst, c, n) __builtin_memset(dst, c, n)
 #else
-#ifdef __SDCC_huc6280
+#if defined(__SDCC_huc6280)
 // huc memcpy needs parameters in DATA (not ZP)
 extern void *__memcpy (void *dest, const void *src, size_t n);
 #else
