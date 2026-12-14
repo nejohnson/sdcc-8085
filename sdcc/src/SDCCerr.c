@@ -29,8 +29,6 @@
 
 #include "SDCCerr.h"
 
-#define NELEM(x) (sizeof (x) / sizeof *(x))
-
 #define USE_STDOUT_FOR_ERRORS   0
 
 #if USE_STDOUT_FOR_ERRORS
@@ -335,7 +333,7 @@ struct
   { W_INT_TO_GEN_PTR_CAST, ERROR_LEVEL_WARNING,
      "converting integer type to generic pointer: assuming XDATA", 0 },
   { W_ESC_SEQ_OOR_FOR_CHAR, ERROR_LEVEL_WARNING,
-     "escape sequence out of range for char.", 0 },
+     "numeric escape sequence out of range", 0 },
   { E_INVALID_HEX, ERROR_LEVEL_ERROR,
      "\\x used without valid hexadecimal digits.", 0 },
   { W_FUNCPTR_IN_USING_ISR, ERROR_LEVEL_WARNING,
@@ -441,7 +439,7 @@ struct
   { E_FLEXARRAY_NOTATEND, ERROR_LEVEL_ERROR,
      "flexible array member '%s' not at end of struct", 0 },
   { E_FLEXARRAY_INEMPTYSTRCT, ERROR_LEVEL_ERROR,
-     "flexible array '%s' in otherwise empty struct", 0 },
+     "flexible array member '%s' in struct with no other named member", 0 },
   { W_EMPTY_TRANSLATION_UNIT, ERROR_LEVEL_PEDANTIC,
      "ISO C forbids an empty translation unit", 0 },
   { W_BAD_PRAGMA_ARGUMENTS, ERROR_LEVEL_WARNING,
@@ -642,7 +640,7 @@ struct
   { E_VLA_OBJECT, ERROR_LEVEL_ERROR,
      "object of variable length array type not supported", 0 },
   { E_VLA_SCOPE, ERROR_LEVEL_ERROR,
-     "variable length array declarators must have function prototype scope or block scope", 0 },
+     "variably modified type not allowed at file scope", 0 },
   { E_VLA_INIT, ERROR_LEVEL_ERROR,
      "variable length arrays can be initialized by empty initalizers only", 0 },
   { W_ENUM_INT_RANGE_C23, ERROR_LEVEL_WARNING,
@@ -752,7 +750,7 @@ struct
   { E_CONSTEXPR_RANGE_PRECISION, ERROR_LEVEL_ERROR,
      "type of constexpr declaration has insufficient range or precision", 0 },
   { E_CONSTEXPR_INVALID_QUAL, ERROR_LEVEL_ERROR,
-     "object of constexpr type cannot be atomic, variably modified, volatile or restrict qualified", 0 },
+     "constexpr object or one of its members cannot be atomic, variably modified, volatile or restrict qualified", 0 },
   { W_STATIC_ARRAY_PARAM_LENGTH, ERROR_LEVEL_WARNING,
      "argument for [static] array parameter is not of sufficient length", 0 },
   { W_INVALID_PTR_DEREF, ERROR_LEVEL_WARNING, 
@@ -813,14 +811,30 @@ struct
      "pointer cannot be cast to floating type", 0},
   {E_CAST_NONSCALAR, ERROR_LEVEL_ERROR,
      "operand of cast to non-void type must be scalar", 0},
+  {E_ENUM_REDECL, ERROR_LEVEL_ERROR,
+     "enumeration %s redeclared with incompatible underlying type or fixedness", 0},
+  {E_SIZEOF_FUNCTION, ERROR_LEVEL_ERROR,
+     "sizeof applied to a function type", 0 },
+  {E_CONSTEXPR_INTEGER, ERROR_LEVEL_ERROR,
+     "initialiser for constexpr integer object is not an integer constant expression", 0},
+  {W_NULL_TO_NONOPTIONAL, ERROR_LEVEL_WARNING,
+     "null pointer constant converted to a pointer whose referenced type is not '_Optional'-qualified", 1},
+  {E_ARRAY_INCOMPLETE_ELEMENT, ERROR_LEVEL_ERROR,
+     "array '%s' has an incomplete element type", 0},
+  {E_ARRAY_FUNCTION_ELEMENT, ERROR_LEVEL_ERROR,
+     "array '%s' has a function element type", 0},
+  {E_SCALAR_DESIGNATOR, ERROR_LEVEL_ERROR,
+     "designator not permitted in scalar initialiser", 0},
+  {E_VLA_COMPOUND_LITERAL, ERROR_LEVEL_ERROR,
+     "compound literal cannot have variable length array type", 0},
+  {E_VMT_LINKAGE, ERROR_LEVEL_ERROR,
+     "identifier with linkage cannot have variably modified type", 0},
+  {E_VMT_MEMBER, ERROR_LEVEL_ERROR,
+     "structure or union member cannot have variably modified type", 0},
   {E_DYNAMICC_UNSUPPORTED, ERROR_LEVEL_ERROR,
      "the __dynamicc calling convention is not supported on the i8080/i8085 (it requires an index register); it was a Rabbit/Z180-only convention", 0},
   {E_SFR_BANKED_UNSUPPORTED, ERROR_LEVEL_ERROR,
      "__banked __sfr (16-bit I/O addresses) is not supported on the i8080/i8085, which have an 8-bit I/O space only", 0},
-  {E_SIZEOF_FUNCTION, ERROR_LEVEL_ERROR,
-     "sizeof applied to a function type", 0},
-  {E_SUBSCRIPT_INCOMPLETE_TYPE, ERROR_LEVEL_ERROR,
-     "[] applied to a pointer to an incomplete type", 0},
   { E_NOPROTO_PARM_UNSUPPORTED, ERROR_LEVEL_ERROR,
      "call with an argument to '%s', which has no prototype and is not reentrant", 0},
 };
@@ -1031,6 +1045,14 @@ void
 MSVC_style (int style)
 {
   _SDCCERRG.style = style;
+}
+
+/* Whether a numbered diagnostic would currently be emitted. */
+int
+isWarningEnabled (int errNum)
+{
+  return errNum >= 0 && errNum < NUMBER_OF_ERROR_MESSAGES &&
+    ErrTab[errNum].errType >= _SDCCERRG.logLevel && !ErrTab[errNum].disabled;
 }
 
 /* -------------------------------------------------------------------------------

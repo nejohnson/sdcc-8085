@@ -89,7 +89,7 @@ SDCC \*[sdcc-version]
 .IND "Z80, Z180, SM83, Rabbit 2000/3000, Rabbit 3000A CPU"
 ), the Intel 8080 and 8085, STMicroelectronics STM8\c
 .IND "STM8"
-, Padauk PDK14 and PDK15. It can be retargeted for other microprocessors; support for Padauk PDK13, Rabbit 4000/5000/6000, and MOS6502 is under development, whereas Microchip PIC is currently unmaintained. The entire source code for the compiler is distributed under GPL. SDCC uses a modified version of ASXXXX\c
+, MOS6502, MOS65C02, HuC6280, Padauk PDK14 and PDK15. It can be retargeted for other microprocessors; support for Padauk PDK13, Rabbit 4000/5000/6000 is under development, whereas Microchip PIC is currently unmaintained. The entire source code for the compiler is distributed under GPL. SDCC uses a modified version of ASXXXX\c
 .IND "sdas (sdasgb, sdas6808, sdas8051, sdasz80)"
  & ASLINK\c
 .IND "sdld"
@@ -587,7 +587,11 @@ In 4.5.24, \f[CR]\-\-fconst\-str\f[R] has been renamed to \f[CR]\-\-fconst\-stri
 .LI
 In 4.6.3, the f8(l) assembler and simulator were switched to the new f8(l) opcode map. Assembled code is binary-incompatible with previous versions.
 .LI
-In 4.6.4, the linker uses \-a (instead of previously-used \-b) to specify an area base address.
+In 4.6.4, the linker uses \-a (instead of previously-used \-b) to specify an area base address. The assembler no longer accepts .hc08
+.LI
+In 4.6.6, support for the %B conversion modifier (an SDCC extension for passing 8 bit parameters to be used together with the parameter promotion omission extension) in formatted output functions was dropped.
+.LI
+In 4.6.7, the undocumented function-pointer type spelling \f[CR]void (__code *)(void)\f[R] is no longer accepted. Use the standard C spelling \f[CR]void (*)(void)\f[R] instead. The same change applies to the corresponding forms with an empty parameter list, including uses in casts and operands of \f[CR]typeof\f[R] and \f[CR]typeof_unqual\f[R].
 .LE
 .H 2 "\&System Requirements"
 .P
@@ -692,9 +696,11 @@ Excludes the PIC14 port
 .LI "\-\&\-disable-pic16-port"
 Excludes the PIC16 port
 .LI "\-\&\-disable-mos6502-port"
-Excludes the MOS6502
+Excludes the MOS6502 port
 .LI "\-\&\-disable-mos65c02-port"
-Excludes the MOS65C02
+Excludes the MOS65C02 port
+.LI "\-\&\-disable-huc6280-port"
+Excludes the HuC6280 port
 .LI "\-\&\-disable-ucsim"
 Disables configuring and building of ucsim
 .LI "\-\&\-disable-device-lib"
@@ -1849,7 +1855,7 @@ pic14, pic16: structures\c
 .IND "union"
  cannot be passed as function parameters
 .LI
-hc08, s08, mos6502, pic14, pic16: they cannot be a return value\c
+pic14, pic16: they cannot be a return value\c
 .IND "return value"
  from a function, e.g.:
 .DS I
@@ -1863,6 +1869,8 @@ hc08, s08, mos6502, pic14, pic16: they cannot be a return value\c
 }
 .ft
 .DE
+.LI
+hc08, s08, mos6502-stack-auto: struct return is limited to 8 bytes or less.
 .LI
 mcs51, ds390, hc08, s08, pdk13, pdk14, pdk15 and mos6502 ports: functions are not reentrant unless explicitly declared as such or \f[B]\f[CB]\-\-stack\-auto\f[B]\f[R] is specified.
 .LE
@@ -2329,7 +2337,7 @@ Some reusable routines may be compiled into a library, see the documentation for
 .sp
 The most efficient way to use libraries is to keep separate modules in separate source files. The lib file now should name all the modules.rel\c
 .IND "<file>.rel"
- files. For an example see the standard library file \f[I]libsdcc.lib\f[R] in the directory <installdir>/share/lib/small.
+ files. For an example see the standard library file \f[I]libsdcc.lib\f[R] in the directory <installdir>/share/lib/<target>.
 .H 3 "\&Using sdar to Create and Manage Libraries"
 .IND "sdar"
 .SETR subsec:Using-sdar-to
@@ -2565,6 +2573,10 @@ Generate code for the original MOS Technology NMOS 6502 processor and compatible
 \c
 .IND "-mmos65c02"
 Generate code for the CMOS Rockwell/WDC 65C02.
+.LI "\f[B]\-mhuc6280\f[R]"
+\c
+.IND "-mhuc6280"
+Generate code for the Hudson Soft HuC6280.
 .LE
 .P
 SDCC inspects the program name it was called with so the processor family can also be selected by renaming the sdcc binary (to f.e. z80-sdcc) or by calling SDCC from a suitable link. Option \-m has higher priority than setting from program name.
@@ -2733,6 +2745,10 @@ Frame pointer will be omitted when the function uses no local variables. On the 
 \c
 .IND "--max-allocs-per-node"
 Setting this to a high value will result in increased compilation time (and increased memory use during compilation) and more optimized code being generated. Setting it to lower values speeds up compilation, but does not optimize as much. The default value is 3000. This option currently does not affect the mcs51, ds390, pic14 and pic16 ports.
+.LI "\-\&\-\f[B]strictaliasing\f[R]"
+\c
+.IND "--strictaliasing"
+Use ISO C type-based aliasing rules when tracking values read through pointers. Preserving non-null information across stores can eliminate redundant null checks, substantially reduce code size and avoid false positive diagnostics about dereferencing a possibly null pointer. Programs that violate ISO C aliasing rules may be miscompiled. Suppose a program reads a pointer from allocated storage through an lvalue of type \f[CR]_Optional int *\f[R] and finds it non-null. It then stores a null pointer in the same storage through an lvalue of type \f[CR]_Optional float *\f[R]. A subsequent read through an lvalue of type \f[CR]_Optional int *\f[R] violates the ISO C aliasing rules because the intervening store established \f[CR]_Optional float *\f[R] as the effective type for that read. SDCC may therefore eliminate a second null check. The option is disabled by default.
 .LI "\-\&\-\f[B]allow-unsafe-read\f[R]"
 \c
 .IND "--allow-unsafe-read"
@@ -3219,7 +3235,7 @@ Generate code for Medium model programs, see section Memory Models for more deta
 .IND "--model-large"
 Generate code for Large model programs, see section Memory Models for more details. If this option is used all source files in the project have to be compiled with this option. It must also be used when invoking the linker.
 .LE
-.H 3 "\&MOS6502 Options (apply to mos6502, mos65c02)"
+.H 3 "\&MOS6502 Options (apply to mos6502, mos65c02, huc6280)"
 .IND "Options MOS6502"
 .IND "MOS6502 options"
 .VL 18n
@@ -3234,7 +3250,7 @@ Generate code for large model programs, see section Memory Models for more detai
 .LI "\f[B]\-\&\-no-zp-spill\f[R]"
 \c
 .IND "--no-zp-spill"
-Force the compiler to spill registers to 16-bit addressable memory (xdata) instead of Page Zero. When running out of Page Zero space, this option will allow to free many Page Zero locations at the expense of slightly larger and slower code
+Force the compiler to spill registers to 16-bit addressable memory (xdata) instead of Page Zero. When running out of Page Zero space, this option will allow to free many Page Zero locations at the expense of slightly larger and slower code.
 .LE
 .H 3 "\&Intermediate Dump Options"
 .SETR subsec:Intermediate-Dump-Options
@@ -3979,12 +3995,12 @@ SDCC supports the use of C23 binary constants, such as 0b01100010 when the compi
 .H 3 "\&Returning void"
 .P
 SDCC allows functions to return expressions of type void. This feature is only enabled when the compiler is invoked using \f[CR]\-\-std\-sdccxx\f[R]. Note: \f[CR]xx\f[R] is a placeholder for the desired version of the C standard.
-.H 3 "\&Omitting promotion on arguments of vararg function (mcs51, ds390, mos6502, mos65c02, pic14 and pic16 only)"
+.H 3 "\&Omitting promotion on arguments of vararg function (mcs51, ds390, mos6502, mos65c02)"
 .P
-Arguments to vararg functions are not promoted when explicitly cast. This feature is only enabled when the compiler is invoked using \f[CR]\-\-std\-sdccxx\f[R]. This breaks compability with the C standards, so linking code compiled with \f[CR]\-\-std\-sdccxx\f[R] with code compiled using \f[CR]\-\-std\-cxx\f[R] can result in failing programs when arguments to vararg functions are explicitly cast. Note: \f[CR]xx\f[R] is a placeholder for the desired version of the C standard.
+Arguments to vararg functions are not promoted when explicitly cast. This feature is only enabled when the compiler is invoked using \f[CR]\-\-std\-sdccxx\f[R]. This breaks compatibility with the C standards, so linking code compiled with \f[CR]\-\-std\-sdccxx\f[R] with code compiled using \f[CR]\-\-std\-cxx\f[R] can result in failing programs when arguments to vararg functions are explicitly cast. Note: \f[CR]xx\f[R] is a placeholder for the desired version of the C standard.
 .H 3 "\&Parameter forward declarations"
 .P
-SDCC (when using \f[CR]\-\-std\-sdccxx\f[R]) supports parameter forward declarations for s single parameter of integer type. The supported functionality is thus a subset of the GCC extension:
+SDCC (when using \f[CR]\-\-std\-sdccxx\f[R]) supports parameter forward declarations for a single parameter of integer type. The supported functionality is thus a subset of the GCC extension:
 .DS I
 .ft CR
 \f[CR]void f(size_t n; char a[static n], size_t n);
@@ -3995,6 +4011,15 @@ SDCC (when using \f[CR]\-\-std\-sdccxx\f[R]) supports parameter forward declarat
 SDCC supports the \f[I]_Optional\c
 .IND "_Optional"
 \f[R] qualifier.
+.H 3 "\&Null pointer diagnostics"
+.P
+Warning 378 diagnoses an implicit conversion of a null pointer constant to a pointer whose referenced type is not \f[CR]_Optional\f[R]-qualified. It is disabled by default.
+.P
+Enable this warning with \f[CR]\-\-enable\-warning 378\f[R] or \f[CR]#pragma enable_warning 378\f[R]. It covers initialisers, assignments, function arguments and return values, for both object and function pointers. It is also available with \f[CR]\-\-syntax\-only\f[R].
+.P
+For conditional expressions, the destination determines whether a null arm is permitted. A destination pointer whose referenced type is \f[CR]_Optional\f[R]-qualified permits a null arm without this warning. Nested conditionals, comma expressions and generic selections are checked without changing expression types.
+.P
+Explicit pointer casts do not trigger this warning, except casts of integer null pointer constants to pointers to unqualified \f[CR]void\f[R]. Comparisons with null pointers do not trigger this warning.
 .H 2 "\&Parameters and Local Variables"
 .IND "Parameters"
 .IND "function parameter"
@@ -4832,9 +4857,31 @@ Here, the C-label \f[CR]clabel\f[R] is translated by the compiler into a local l
 .DE
 .P
 In other words inline assembly code can access labels defined in inline assembly within the scope of the function. The same goes the other way, i.e. labels defines in inline assembly can not be accessed by C statements.
-.H 2 "\&Support routines for integer multiplicative operators"
+.H 2 "\&Included Libraries"
+.IND "Libraries"
 .P
-Depending on the target architecture, some integer multiplicative operators might be implemented by support routines. These support routines exist in portable C versions to facilitate porting to other MCUs, although depending on the target, assembler routines might be used instead. The following files contain some of the described routines, all of them can be found in <installdir>/share/sdcc/lib.\c
+Starting with SDCC 4.7.0 the libraries have been reorganized in 4 files:
+.BL
+.LI
+libsdcc.lib \- Compiler support routines
+.LI
+libsdccf.lib \- Floating point support
+.LI
+libc.lib \- Standard C library
+.LI
+libm.lib \- Standard FP math library
+.LE
+.P
+The i8080, i8085 and stm8 ports, which link with ASxxxx aslink, have all four in one library, \f[I]<target>.lib\f[R].
+.P
+\f[I]<pending: this is messy and incomplete \- a little more information is at \f[R]\c
+.URL "http://sdcc.sourceforge.net/wiki/index.php/List_of_the_SDCC_library" ""
+>
+.H 3 "\&Compiler support routines"
+.P
+The libsdcc.lib library is required to implement the base C language. It includes port specific code that the compiler needs internally and and the integer math completion routines.
+.P
+Depending on the target architecture, some integer multiplicative operators and long long shifts might be implemented by support routines. These support routines exist in portable C versions to facilitate porting to other MCUs, although depending on the target, assembler routines might be used instead. The following files contain some of the described routines, all of them can be found in <installdir>/share/sdcc/lib.\c
 .br
 .P
 \c
@@ -4880,7 +4927,7 @@ _
 \c
 .br
 .P
-In the mcs51, ds390, hc08, s08, pdk13, pdk14, pdk15, pic14 and pic16 backends they are by default compiled as \f[I]non-reentrant\f[R]\c
+In the mcs51, ds390, hc08, s08, mos6502, huc6280, pdk13, pdk14, pdk15, pic14 and pic16 backends they are by default compiled as \f[I]non-reentrant\f[R]\c
 .IND "reentrant"
 ; when targeting on of these architectures, interrupt\c
 .IND "interrupt"
@@ -4889,10 +4936,10 @@ In the mcs51, ds390, hc08, s08, pdk13, pdk14, pdk15, pic14 and pic16 backends th
 \f[R] option, after which the source program will have to be compiled with \f[I]\-\&\-int-long-reent\c
 .IND "--int-long-reent"
 \f[R] option. Notice that you don't have to call these routines directly. The compiler will use them automatically every time an integer operation is required.
-.H 2 "\&Floating Point Support"
+.H 3 "\&Floating Point Support"
 .IND "Floating point support"
 .P
-SDCC supports (single precision 4 bytes) floating point numbers; the format is somewhat similar to IEEE, but it is not IEEE; in particular, denormalized floating \-point numbers are not supported. The floating point support routines are derived from gcc's floatlib.c and consist of the following routines:\c
+SDCC supports (single precision 4 bytes) floating point numbers; the format is somewhat similar to IEEE, but it is not IEEE; in particular, denormalized floating-point numbers are not supported. The floating point support routines are derived from gcc's floatlib.c and consist of the following routines:\c
 .br
 .P
 \c
@@ -4962,14 +5009,11 @@ _
 \s[-2]\c
 .br
 \s[0]
-.H 2 "\&Library Routines"
-.IND "Libraries"
 .P
-\f[I]<pending: this is messy and incomplete \- a little more information is at \f[R]\c
-.URL "http://sdcc.sourceforge.net/wiki/index.php/List_of_the_SDCC_library" ""
->
-.H 3 "\&Compiler support routines (_gptrget, _mulint etc.)"
-.H 3 "\&Stdclib functions (puts, printf, strcat etc.)"
+The mcs51 and the mos6502 ports have a fairly complete assembly implementation of the basic FP operations.
+.H 3 "\&Standard C Library"
+.P
+The libc.lib library implements the standard C library.
 .H 4 "\&<stdio.h>"
 .H 5 "\&getchar(), putchar()"
 .P
@@ -5236,7 +5280,11 @@ And then link it with:
 \f[CR]sdcc main.rel _heap.rel
 .ft
 .DE
-.H 3 "\&Math functions (sinf, powf, sqrtf etc.)"
+.H 3 "\&Standard Floating Point Math Library"
+.P
+The libm.lib library implements the standard floating point math library (sinf, powf, sqrtf etc.)
+.P
+There is no double support as SDCC currently does not have support for it.
 .H 4 "\&<math.h>"
 .P
 See definitions in file <math.h>.
@@ -5435,6 +5483,11 @@ Furthermore, warnings of less importance (of PEDANTIC and INFO warning level) ar
 \f[B]nooverlay\f[R]\c
 .IND "#pragma nooverlay"
  \- the compiler will not overlay the parameters and local variables of a function.
+.LI
+\f[B]strictaliasing\f[R] and \f[B]nostrictaliasing\f[R]\c
+.IND "#pragma strictaliasing"
+.IND "#pragma nostrictaliasing"
+ \- enable or disable the type-based aliasing rules used by \-\-strictaliasing. Place the pragma before a function definition to set the option for that function and subsequent definitions. The initial setting comes from the command line and is disabled by default. Use #pragma save and #pragma restore around a function or group of functions to use a different setting locally.
 .LI
 \f[B]nosidechannels\f[R]\c
 .IND "#pragma nosidechannels"
@@ -5922,7 +5975,7 @@ __sdcc_gsinit_startup::
 __sdcc_init_xstack::
 ; Need to initialize in GSINIT1 in case the user's __sdcc_external_startup uses the xstack.
 \ \ \ \ \ \ \ \ mov __XPAGE,#(__start__xstack >> 8)
-\ \ \ \ \ \ \ \ mov _spx,#__start__xstack\s[0]
+\ \ \ \ \ \ \ \ mov spx,#__start__xstack\s[0]
 \f[CR]\f[CB]\s[-2](crtstart.asm)\f[CR]\s[0]
 \f[CR]\ \s[-2]\ \ \ \ \ \ \ .area GSINIT2 (CODE)
 \ \ \ \ \ \ \ \ lcall ___sdcc_external_startup
@@ -5989,9 +6042,9 @@ __mcs51_genXRAMCLEAR::
 \f[CR]\f[CB]\s[-2](crtxstack.asm)\f[CR]\s[0]
 \f[CR]\ \s[-2]\ \ \ \ \ \ \ .area GSINIT5 (CODE)
 ; Need to initialize in GSINIT5 because __mcs51_genXINIT modifies __XPAGE
-; and __mcs51_genRAMCLEAR modifies _spx.
+; and __mcs51_genRAMCLEAR modifies spx.
 \ \ \ \ \ \ \ \ mov __XPAGE,#(__start__xstack >> 8)
-\ \ \ \ \ \ \ \ mov _spx,#__start__xstack\s[0]
+\ \ \ \ \ \ \ \ mov spx,#__start__xstack\s[0]
 \f[CR]\f[CB]\s[-2](application modules)\f[CR]\s[0]
 \f[CR]\ \s[-2]\ \ \ \ \ \ \ .area GSINIT (CODE)\s[0]
 \f[CR]\f[CB]\s[-2](main.asm)\f[CR]\s[0]

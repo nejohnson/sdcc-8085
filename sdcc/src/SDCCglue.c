@@ -232,6 +232,8 @@ emitRegularMap (memmap *map, bool addPublics, bool arFlag)
                   checkScalariList (sym, sym->type, sym->ival, false);
                   ival = newNode ('=', newAst_VALUE (symbolVal (tsym)),
                                   decorateType (resolveSymbols (list2expr (tsym->ival)), RESULT_TYPE_NONE, true));
+                  if (sym->nullInitialiserChecked && !sym->nullInitialiserWarningEnabled)
+                    ival->right->nullToNonoptionalChecked = true;
                 }
               if (ival)
                 {
@@ -315,6 +317,8 @@ emitRegularMap (memmap *map, bool addPublics, bool arFlag)
                   checkScalariList (sym, sym->type, sym->ival, false);
                   ival = newNode ('=', newAst_VALUE (symbolVal (sym)),
                                   decorateType (resolveSymbols (list2expr (sym->ival)), RESULT_TYPE_NONE, true));
+                  if (sym->nullInitialiserChecked && !sym->nullInitialiserWarningEnabled)
+                    ival->right->nullToNonoptionalChecked = true;
                 }
               codeOutBuf = &statsg->oBuf;
 
@@ -848,6 +852,12 @@ printIvalType (symbol * sym, sym_link * type, initList * ilist, struct dbuf_s *o
   value *val;
   unsigned long ulVal = 0;
 
+  if (IS_CONSTEXPR (sym->etype) && !SPEC_IMPLICIT_CONSTEXPR (sym->etype))
+    {
+      checkConstexprIntegerInitialiser (type, ilist);
+      checkConstexprBoolInitialiser (type, ilist);
+    }
+
   /* if initList is deep */
   if (ilist && (ilist->type == INIT_DEEP))
     ilist = ilist->init.deep;
@@ -990,13 +1000,13 @@ printIvalType (symbol * sym, sym_link * type, initList * ilist, struct dbuf_s *o
 /* return the number of bytes written                              */
 /*-----------------------------------------------------------------*/
 static unsigned int
-printIvalBitFields (symbol ** sym, initList ** ilist, struct dbuf_s *oBuf)
+printIvalBitFields (symbol *root, symbol **sym, initList **ilist, struct dbuf_s *oBuf)
 {
   symbol *lsym = *sym;
   initList *lilist = *ilist;
   unsigned long long ival = 0;
   unsigned size = 0;
-  unsigned bit_start = 0;
+  unsigned int bit_start = 0;
   unsigned int bytes_written = 0;
 
   while (lsym && IS_BITFIELD (lsym->type))
@@ -1011,6 +1021,11 @@ printIvalBitFields (symbol ** sym, initList ** ilist, struct dbuf_s *oBuf)
       else if (!SPEC_BUNNAMED (lsym->etype))
         {
           /* not an unnamed bit-field structure member */
+          if (IS_CONSTEXPR (root->etype) && !SPEC_IMPLICIT_CONSTEXPR (root->etype))
+            {
+              checkConstexprIntegerInitialiser (lsym->type, lilist);
+              checkConstexprBoolInitialiser (lsym->type, lilist);
+            }
           value *val = list2val (lilist, true);
 
           if (val && val->etype && SPEC_SCLS (val->etype) != S_LITERAL)
@@ -1032,7 +1047,11 @@ printIvalBitFields (symbol ** sym, initList ** ilist, struct dbuf_s *oBuf)
               werror (W_LIT_OVERFLOW);
             }
 
-          ival |= (ullFromVal (val) & (0xffffffffffffffffull >> (64 - bit_length))) << bit_start;
+          /* a bool bit-field is 1 for each value other than 0 */
+          if (SPEC_NOUN (lsym->etype) == V_BBITFIELD)
+            ival |= (floatFromVal (val) ? 1ull : 0ull) << bit_start;
+          else
+            ival |= (ullFromVal (val) & (0xffffffffffffffffull >> (64 - bit_length))) << bit_start;
           lilist = lilist ? lilist->next : NULL;
         }
       bit_start += bit_length;
@@ -1044,7 +1063,7 @@ printIvalBitFields (symbol ** sym, initList ** ilist, struct dbuf_s *oBuf)
         }
     }
 
-  for (unsigned int i = 0; i < size ; i++)
+  for (unsigned int i = 0; i < size; i++)
     {
       if (TARGET_PDK_LIKE && !TARGET_IS_PDK16)
         dbuf_tprintf (oBuf, "\tret !constbyte\n", (unsigned)(((unsigned long long)ival >> i * 8) & 0xff));
@@ -1056,7 +1075,7 @@ printIvalBitFields (symbol ** sym, initList ** ilist, struct dbuf_s *oBuf)
   *sym = lsym;
   *ilist = lilist;
 
-  return (bytes_written);
+  return bytes_written;
 }
 
 /*-----------------------------------------------------------------*/
@@ -1072,7 +1091,7 @@ printIvalPad (struct dbuf_s *oBuf)
 /* fieldHasIval - does this member consume an entry of the         */
 /*                initializer list?  Unnamed bitfields do not.     */
 /*-----------------------------------------------------------------*/
-static bool
+bool
 fieldHasIval (symbol *field)
 {
   return !(IS_BITFIELD (field->type) && SPEC_BUNNAMED (field->etype));
@@ -1087,7 +1106,7 @@ fieldHasIval (symbol *field)
 /*   starting at SFLDS has one, return that member, its            */
 /*   initializer, and the field the union ends before.             */
 /*-----------------------------------------------------------------*/
-static symbol *
+symbol *
 designatedAlternative (symbol *sflds, initList *iloop, initList **ilist, symbol **after)
 {
   symbol *f, *desig = NULL;
@@ -1133,9 +1152,11 @@ printIvalStruct (symbol *sym, sym_link *type, initList *ilist, struct dbuf_s *oB
 {
   symbol *sflds;
   initList *iloop = NULL;
+  unsigned int written = 0;     /* bytes emitted = offset of the next byte */
   unsigned int skip_holes = 0;
 
-  sflds = SPEC_STRUCT (type)->fields;
+  bool resolved = !ilist || ilist->designatorsChecked == INITIALISER_RESOLVED;
+  sflds = resolved ? initialiserFields (type) : SPEC_STRUCT (type)->fields;
 
   if (ilist)
     {
@@ -1158,14 +1179,15 @@ printIvalStruct (symbol *sym, sym_link *type, initList *ilist, struct dbuf_s *oB
   if (SPEC_STRUCT (type)->type == UNION)
     {
       int size;
-      unsigned int offset;
-
       /* skip past holes, print value */
-      while (iloop && iloop->type == INIT_HOLE)
+      while (sflds && (resolved && !fieldHasIval (sflds) || iloop && iloop->type == INIT_HOLE))
         {
-          iloop = iloop->next;
+          if (!resolved || fieldHasIval (sflds))
+            iloop = iloop->next;
           sflds = sflds->next;
         }
+      if (!sflds)
+        return;
       /* a member promoted out of an anonymous struct sits at an offset of
          its own, so the bytes before it get no initializer */
       for (size = sflds->offset; size > 0; size--)
@@ -1173,35 +1195,6 @@ printIvalStruct (symbol *sym, sym_link *type, initList *ilist, struct dbuf_s *oB
           printIvalPad (oBuf);
         }
       printIval (sym, sflds->type, iloop, oBuf, 1);
-      offset = sflds->offset + getSize (sflds->type);
-
-      /* The selected alternative's own members may have been flattened
-         into this union's ->fields list instead of being kept behind
-         one struct/union-typed field (an anonymous inner struct or
-         union) - then iloop's own nested list (if it has one) holds one
-         item per flattened member, and any sibling field still
-         contiguous with the first belongs to that same alternative and
-         needs its own value from the rest of that nested list, not to
-         be zero-padded over (upstream bug #2948). An ordinary
-         standalone field with its own braced sub-initializer (e.g. a
-         plain array) looks identical from here - iloop is INIT_DEEP
-         either way - but has no genuine further sibling value to give
-         away: the loop below only ever runs if there both IS a
-         contiguous sibling field AND a real further nested item for
-         it, which a standalone field's own initializer doesn't have
-         left over once its own value above has used it. */
-      if (iloop && iloop->type == INIT_DEEP)
-        {
-          initList *inner = iloop->init.deep ? iloop->init.deep->next : NULL;
-          while (inner && sflds->next && sflds->next->offset == offset)
-            {
-              sflds = sflds->next;
-              printIval (sym, sflds->type, inner, oBuf, 1);
-              offset += getSize (sflds->type);
-              inner = inner->next;
-            }
-        }
-
       /* pad out with zeros if necessary */
       size = getSize(type) - sflds->offset - getSize(sflds->type);
       for ( ; size > 0 ; size-- )
@@ -1223,14 +1216,12 @@ printIvalStruct (symbol *sym, sym_link *type, initList *ilist, struct dbuf_s *oB
       if (IS_BITFIELD (sflds->type) && !SPEC_BLEN (sflds->etype))
         sflds = sflds->next;
 
-      unsigned int written = 0;     /* bytes emitted = offset of the next byte */
-
       while (sflds)
         {
           unsigned int oldoffset = sflds->offset;
           initList *desigilist = NULL;
           symbol *after = NULL;
-          symbol *desig = designatedAlternative (sflds, iloop, &desigilist, &after);
+          symbol *desig = resolved ? NULL : designatedAlternative (sflds, iloop, &desigilist, &after);
 
           if (desig)
             {
@@ -1240,6 +1231,7 @@ printIvalStruct (symbol *sym, sym_link *type, initList *ilist, struct dbuf_s *oB
               // after it are left to the padding below.
               for ( ; written < (unsigned int) desig->offset; written++)
                 printIvalPad (oBuf);
+
               printIval (sym, desig->type, desigilist, oBuf, 1);
               written += getSize (desig->type);
               for ( ; sflds != after; sflds = sflds->next)
@@ -1248,7 +1240,7 @@ printIvalStruct (symbol *sym, sym_link *type, initList *ilist, struct dbuf_s *oB
             }
           else if (IS_BITFIELD (sflds->type))
             {
-              written += printIvalBitFields (&sflds, &iloop, oBuf);
+              written += printIvalBitFields (sym, &sflds, &iloop, oBuf);
             }
           else
             {
@@ -1265,7 +1257,7 @@ printIvalStruct (symbol *sym, sym_link *type, initList *ilist, struct dbuf_s *oB
           // has an initializer of its own only when a designator named it,
           // which the branch above dealt with, so consume its slot here
           // rather than counting on a hole turning up at the end.
-          while (sflds && (sflds->anonunionalias || sflds->offset == oldoffset))
+          while (!resolved && sflds && (sflds->anonunionalias || sflds->offset == oldoffset))
             {
               if (!sflds->anonunionalias)
                 skip_holes++;
@@ -1973,6 +1965,12 @@ printIvalPtr (symbol *sym, sym_link *type, initList *ilist, struct dbuf_s *oBuf)
 void
 printIval (symbol * sym, sym_link * type, initList * ilist, struct dbuf_s *oBuf, bool check)
 {
+  if (type == sym->type)
+    checkNullInitialiser (sym);
+
+  if (ilist && ilist->isempty)
+    ilist = NULL;
+
   /* Handle designated initializers */
   if (ilist && ilist->type==INIT_DEEP)
     ilist = reorderIlistIval (type, ilist);
@@ -1983,10 +1981,12 @@ printIval (symbol * sym, sym_link * type, initList * ilist, struct dbuf_s *oBuf,
       if (IS_AGGREGATE (type))
         {
           ilist = newiList(INIT_DEEP, NULL); /* init w/ {} */
+          ilist->designatorsChecked = INITIALISER_RESOLVED;
         }
       else
         {
           ast *ast = newAst_VALUE (constVal("0"));
+          ast->nullToNonoptionalChecked = true;
           ast = decorateType (ast, RESULT_TYPE_NONE, true);
           ilist = newiList(INIT_NODE, ast);
         }

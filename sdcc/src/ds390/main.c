@@ -534,7 +534,7 @@ _ds390_genInitStartup (FILE *of)
     {
       fprintf (of, "\tmov\tP2,#0x%02x\n",
                (((unsigned int) options.xdata_loc) >> 8) & 0xff);
-      fprintf (of, "\tmov\t_spx,#0x%02x\n",
+      fprintf (of, "\tmov\tspx,#0x%02x\n",
                (unsigned int) options.xdata_loc & 0xff);
     }
 
@@ -889,7 +889,7 @@ updateOpRW (asmLineNode *aln, char *op, char *optype, int currentDPS)
     *dot = '\0';
 
   opdat = bsearch (op, ds390operandDataTable,
-                   sizeof(ds390operandDataTable)/sizeof(ds390operanddata),
+                   NELEM (ds390operandDataTable),
                    sizeof(ds390operanddata), ds390operandCompare);
 
   if (opdat)
@@ -1082,7 +1082,7 @@ asmLineNodeFromLineNode (lineNode *ln, int currentDPS)
   aln->regsWritten = newBitVect (END_IDX);
 
   opdat = bsearch (inst, ds390opcodeDataTable,
-                   sizeof(ds390opcodeDataTable)/sizeof(ds390opcodedata),
+                   NELEM (ds390opcodeDataTable),
                    sizeof(ds390opcodedata), ds390opcodeCompare);
 
   if (opdat)
@@ -1178,7 +1178,7 @@ static const char *_asmCmd[] =
   "sdas390", "$l", "$3", "$2", "$1.asm", NULL
 };
 
-static const char * const _libs_ds390[] = { STD_DS390_LIB, NULL, };
+static const char *const _libs[] = { "libsdcc", "libsdccf", "libc", "libm", NULL };
 
 /* Globals */
 PORT ds390_port =
@@ -1210,7 +1210,7 @@ PORT ds390_port =
     ".rel",
     1,
     NULL,                       /* crt */
-    _libs_ds390,                /* libs */
+    _libs,                      /* libs */
   },
   {                             /* Peephole optimizer */
     _defaultRules,
@@ -1408,7 +1408,7 @@ static void _tininative_genAssemblerStart (FILE * of)
   fputs("$include(ds80c390.inc)\n", of);
   fputs("$include(tinimacro.inc)\n", of);
   fputs("$include(apiequ.inc)\n", of);
-  fputs("_bpx EQU 01Eh \t\t; _bpx (frame pointer) mapped to R7_B3:R6_B3\n", of);
+  fputs("bpx EQU 01Eh \t\t; bpx (frame pointer) mapped to R7_B3:R6_B3\n", of);
   fputs("acc1  EQU 01Dh \t\t; acc1 mapped to R5_B3\n", of);
   /* Must be first and return 0 */
   fputs("Lib_Native_Init:\n",of);
@@ -1571,7 +1571,7 @@ PORT tininative_port =
     ".tlib",
     1,
     NULL,                       /* crt */
-    _libs_ds390,                /* libs */
+    _libs,                      /* libs */
   },
   {
     _defaultRules,
@@ -1800,8 +1800,6 @@ static void _ds400_linkRomDataArea(FILE *fp)
   fprintf(fp, "-b ROMSEG = 0x0068\n");
 }
 
-static const char * const _libs_ds400[] = { STD_DS400_LIB, NULL, };
-
 PORT ds400_port =
 {
   TARGET_ID_DS400,
@@ -1831,7 +1829,7 @@ PORT ds400_port =
     ".rel",
     1,
     NULL,                       /* crt */
-    _libs_ds400,                /* libs */
+    _libs,                      /* libs */
   },
   {                             /* Peephole optimizer */
     _defaultRules,
