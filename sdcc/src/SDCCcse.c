@@ -432,12 +432,21 @@ DEFSETFUNC (findCheaperOp)
           return 0;
         }
 
-      /* Keep the volatile qualification of the object read through a pointer. */
-      if (IS_PTR (operandType (cop)) && IS_PTR (operandType (*opp)) &&
-          isVolatile (operandType (cop)->next) && !isVolatile (operandType (*opp)->next))
+      sym_link *type = operandType (cop);
+      sym_link *replacement_type = operandType (*opp);
+      if (IS_PTR (type) && IS_PTR (replacement_type))
         {
-          *opp = NULL;
-          return 0;
+          type = type->next;
+          replacement_type = replacement_type->next;
+
+          /* Preserve volatile qualification and bit-field access representation. */
+          if ((isVolatile (type) && !isVolatile (replacement_type)) ||
+              ((IS_BITFIELD (type) || IS_BITFIELD (replacement_type)) &&
+               !compareTypeInexact (type, replacement_type)))
+            {
+              *opp = NULL;
+              return 0;
+            }
         }
 
       *opp = operandFromOperand (*opp);
@@ -1132,7 +1141,7 @@ algebraicOpts (iCode *ic, eBBlock *ebp)
         !IS_OP_VOLATILE (IC_LEFT (ic)))
         {
           ic->op = '=';
-          IC_RIGHT (ic) = operandFromLit (0);
+          ic->right = operandFromValue (valRecastLitVal (operandType (ic->result), valueFromLit (0.0)), false);
           IC_LEFT (ic) = NULL;
           IC_RESULT (ic) = operandFromOperand (IC_RESULT (ic));
           IC_RESULT (ic)->isaddr = 0;
@@ -1595,7 +1604,7 @@ algebraicOpts (iCode *ic, eBBlock *ebp)
               addiCodeToeBBlock (ebp, newic, ic->next);
             }
           ic->op = '=';
-          IC_RIGHT (ic) = operandFromLit (0);
+          ic->right = operandFromValue (valRecastLitVal (operandType (ic->result), valueFromLit (0.0)), false);
           IC_LEFT (ic) = NULL;
           SET_RESULT_RIGHT (ic);
           return;
@@ -1998,15 +2007,25 @@ constFold (iCode * ic, set * cseSet)
   if (POINTER_GET (ldic) && getSize (operandType (IC_LEFT (ldic))) <= 1)
     return 0;
 
-  /* it is if the operations are the same */
-  /* the literal parts need to be added  */
-  IC_LEFT (ic) = operandFromOperand (IC_LEFT (dic));
+  /* it is if the operations are the same, the literal parts need to be added
+     keep type for arithemtic types, use a cheap integer type for offsets added to pointers */
+  ic->left = operandFromOperand (dic->left);
   if (ic->op == dic->op)
-    IC_RIGHT (ic) = operandFromLit (operandLitValue (IC_RIGHT (ic)) +
-                                    operandLitValue (IC_RIGHT (dic)));
+    ic->right = IS_PTR (operandType (ic->result)) ?
+      operandFromLit (operandLitValue (ic->right) + operandLitValue (dic->right)) :
+      operandFromValue (valCastLiteral (operandType (ic->result),
+                                                          operandLitValue (ic->right) +
+                                                          operandLitValue (dic->right),
+                                                          operandLitValueUll (ic->right) +
+                                                          operandLitValueUll (dic->right)), false);
   else
-    IC_RIGHT (ic) = operandFromLit (operandLitValue (IC_RIGHT (ic)) -
-                                    operandLitValue (IC_RIGHT (dic)));
+    ic->right = IS_PTR (operandType (ic->result)) ?
+      operandFromLit (operandLitValue (ic->right) - operandLitValue (dic->right)) :
+      operandFromValue (valCastLiteral (operandType (ic->result),
+                                                          operandLitValue (ic->right) -
+                                                          operandLitValue (dic->right),
+                                                          operandLitValueUll (ic->right) -
+                                                          operandLitValueUll (dic->right)), false);
 
   if (IS_ITEMP (IC_RESULT (ic)))
     {
@@ -2024,7 +2043,7 @@ boolCast (iCode * ic, set * cseSet)
   iCode *dic = NULL;
 
   /* Only casts to booleans are optimized away. */
-  if (ic->op != CAST || !IS_BOOL ( operandType (IC_RESULT (ic))))
+  if (ic->op != CAST || !IS_BOOL (operandType (IC_RESULT (ic))))
     return 0;
 
   /* Find the definition for the right hand side. */
@@ -2058,6 +2077,13 @@ boolCast (iCode * ic, set * cseSet)
   ic->op = '=';
 
   return 0;
+}
+
+/* Adapt isOperandEqual to the callback type used by isinSetWith. */
+static int
+isOperandEqualForSet (void *left, void *right)
+{
+  return isOperandEqual (left, right);
 }
 
 /*-----------------------------------------------------------------*/
@@ -2094,13 +2120,10 @@ deleteGetPointers (set ** cseSet, set ** pss, operand * op, eBBlock * ebb)
         {
           if (IS_ARITHMETIC_OP (cdp->diCode) || POINTER_GET(cdp->diCode))
             {
-              if (isinSetWith (compItems, (void*)IC_LEFT (cdp->diCode),
-                               (insetwithFunc)isOperandEqual) ||
-                  isinSetWith (compItems, (void*)IC_RIGHT (cdp->diCode),
-                               (insetwithFunc)isOperandEqual))
+              if (isinSetWith (compItems, IC_LEFT (cdp->diCode), isOperandEqualForSet) ||
+                  isinSetWith (compItems, IC_RIGHT (cdp->diCode), isOperandEqualForSet))
                 {
-                  if (!isinSetWith (compItems, (void*)IC_RESULT (cdp->diCode),
-                                    (insetwithFunc)isOperandEqual))
+                  if (!isinSetWith (compItems, IC_RESULT (cdp->diCode), isOperandEqualForSet))
                     {
                       addSet (&compItems, IC_RESULT (cdp->diCode));
                       changes++;

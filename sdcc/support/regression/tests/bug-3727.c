@@ -39,6 +39,6 @@ void testBug(void)
 
 void VDP_Poke_16K( u8 dest )
 {
-    ASSERT(dest);
+    ASSERT(dest == 64);
 }
 
