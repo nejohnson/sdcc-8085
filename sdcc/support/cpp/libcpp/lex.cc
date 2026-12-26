@@ -4068,12 +4068,9 @@ _cpp_lex_direct (cpp_reader *pfile)
               _sdcpp_skip_asm_block (pfile);
               /* Save the __asm block as a token in its own right.  */
               _sdcpp_save_asm (pfile, result, comment_start, result->val.node.node == pfile->spec_nodes.n__asm);
-              /* The whole block, __endasm and all, is this one token,
-                 so there is nothing after it to mark - and no __endasm
-                 left to be lexed, which is why ENTER_ASM must not be
-                 set here.  Setting it left _in_asm stuck at one and put
-                 the marker byte on every line of C that followed, which
-                 the compiler then reported as a stray character.  */
+              /* The whole block, __endasm and all, is this one token, so
+                 neither ENTER_ASM nor EXIT_ASM applies:  no later token is
+                 inside the block.  */
 				}
         }
       else if (result->val.node.node == pfile->spec_nodes.n__endasm)

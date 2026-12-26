@@ -1,5 +1,5 @@
-/* Regression tests for bug #3957: an indirect assignment of a value
-   known to be non-null must retain non-null inference for aliases. */
+/* A store of a known non-null pointer must preserve the inferred
+   non-nullness of any pointer object that may alias the destination. */
 
 #ifdef TEST1
 void inferred_value(_Optional int **pp1, _Optional int **pp2,
@@ -123,5 +123,27 @@ void array_subobject_write_may_alias(_Optional int **pp,
     return;
   *object = zero;
   **pp = 1; /* WARNING */
+}
+#endif
+
+#ifdef TEST11
+void integer_store(_Optional int **pp, unsigned int *bits)
+{
+  if (!*pp)
+    return;
+  *bits = 0;
+  **pp = 1; /* WARNING */
+}
+#endif
+
+#ifdef TEST12
+void rachel(_Optional int **ppoi_1, _Optional int **ppoi_2)
+{
+  int i;
+
+  if (!*ppoi_1)
+    return;
+  *ppoi_2 = &i;
+  **ppoi_1 = 2;
 }
 #endif

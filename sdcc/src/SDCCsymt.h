@@ -65,10 +65,11 @@ typedef struct structdef
   long level;                   /* Nesting level              */
   int block;                    /* belongs to which block     */
   struct symbol *fields;        /* pointer to fields          */
+  struct symbol *initialiserFields; /* member hierarchy before anonymous promotion */
   unsigned size;                /* sizeof the table in bytes  */
   int type;                     /* STRUCT or UNION            */
-  bool b_flexArrayMember;       /* has got a flexible array member,
-                                   only needed for syntax checks */
+  bool b_flexArrayMember;       /* has a flexible array member, or is a union
+                                   recursively containing such a structure */
   bool being_defined;           /* member list is currently being parsed */
   bool redefinition;            /* is a redefinition only needed for syntax checks */
   struct symbol *tagsym;        /* tag symbol (NULL if no tag) */
@@ -158,6 +159,7 @@ typedef struct specifier
   struct symbol *addrspace;             // is in named address space
   unsigned b_typedef:1;             /* is typedefed               */
   unsigned b_isregparm:1;           /* is the first parameter     */
+  unsigned b_enum_fixed:1;          /* has a fixed underlying type */
   unsigned b_isenum:1;              /* is an enumerated type      */
   unsigned b_bitUnnamed:1;          /* is an unnamed bit-field    */
   unsigned b_needspar:1;            /* has to be a parameter      */
@@ -357,6 +359,8 @@ typedef struct symbol
   unsigned islocal:1;               /* is a local variable        */
   unsigned blockSpil:1;             /* spilt at block level       */
   unsigned remainSpil:1;            /* spilt because not used in remainder */
+  unsigned nullInitialiserChecked:1;   /* supplied pointer initialisers checked */
+  unsigned nullInitialiserWarningEnabled:1; /* warning state at the declaration */
   unsigned stackSpil:1;             /* has been spilt on temp stack location */
   unsigned onStack:1;               /* this symbol allocated on the stack */
   unsigned iaccess:1;               /* indirect access      */
@@ -518,6 +522,7 @@ extern sym_link *validateLink (sym_link * l,
 #define SPEC_IMPLICIT_SIGN(x) validateLink(x, "SPEC_IMPLICIT_SIGN", #x, SPECIFIER, __FILE__, __LINE__)->select.s.b_implicit_sign
 #define SPEC_SCLS(x) validateLink(x, "SPEC_SCLS", #x, SPECIFIER, __FILE__, __LINE__)->select.s.sclass
 #define SPEC_SCLS_IMPLICITINTRINSIC(x) validateLink(x, "SPEC_SCLS", #x, SPECIFIER, __FILE__, __LINE__)->select.s.sclass_implicitintrinsic
+#define SPEC_ENUM_FIXED(x) ((x)->select.s.b_enum_fixed)
 #define SPEC_ENUM(x) validateLink(x, "SPEC_ENUM", #x, SPECIFIER, __FILE__, __LINE__)->select.s.b_isenum
 #define SPEC_OCLS(x) validateLink(x, "SPEC_OCLS", #x, SPECIFIER, __FILE__, __LINE__)->select.s.oclass
 #define SPEC_STAT(x) validateLink(x, "SPEC_STAT", #x, SPECIFIER, __FILE__, __LINE__)->select.s.b_static
@@ -730,6 +735,7 @@ char *genSymName (long);
 sym_link *getSpec (sym_link *);
 int compStructSize (structdef *);
 sym_link *copyLinkChain (const sym_link *);
+bool isVariableLengthArrayType (const sym_link *);
 int checkDecl (symbol *, int);
 value *checkPointerIval (sym_link *, value *);
 value *checkStructIval (symbol *, value *);

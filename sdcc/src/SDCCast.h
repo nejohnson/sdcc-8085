@@ -39,6 +39,13 @@ typedef enum
   EX_OPERAND
 } ASTTYPE;
 
+enum
+{
+  ADDRESS_INTERNAL,
+  ADDRESS_DOT,
+  ADDRESS_EXPLICIT
+};
+
 /* expression tree   */
 typedef struct ast
 {
@@ -49,9 +56,10 @@ typedef struct ast
   unsigned rvalue:1;
   unsigned lvalue:1;
   unsigned initMode:1;
+  unsigned nullToNonoptionalChecked:1; // Avoid repeated or explicitly suppressed null diagnostics.
   unsigned reversed:1;
   unsigned inlined:1;
-  unsigned implicitAddressOf:1; /* set on a '&' node synthesized internally by the compiler (struct member access desugaring, struct-copy construction), not written by the user; exempts it from the unary & lvalue check. Must survive copyAst, unlike rvalue. */
+  unsigned addressOrigin:2;
   long level;                   /* level for expr */
   int block;                    /* block number   */
   int seqPoint;                 /* sequence point */
@@ -115,6 +123,7 @@ typedef struct ast
 
   struct ast *left;             /* pointer to left tree    */
   struct ast *right;            /* pointer to right tree   */
+  struct ast *nullToNonoptionalSource; /* pointer conditional before folding */
   symbol *trueLabel;            /* if statement trueLabel  */
   symbol *falseLabel;           /* if statement falseLabel */
 }
@@ -223,6 +232,7 @@ void checkCodePtrPointsToConst (sym_link *t, const char *filename, int lineno);
 sym_link *ptrTypeFromType (sym_link *type);
 void checkPtrCast (sym_link * newType, sym_link * orgType, bool implicit, bool orgIsNullPtrConstant);
 ast *decorateType (ast *, RESULT_TYPE, bool reduceTypeAllowed);
+ast *rewriteStructAssignment (ast *);
 ast *createWhile (symbol *, symbol *, symbol *, ast *, ast *);
 ast *createIf (ast *, ast *, ast *);
 ast *createDo (symbol *, symbol *, symbol *, ast *, ast *);
@@ -230,6 +240,8 @@ ast *createFor (symbol *, symbol *, symbol *, symbol *, ast *, ast *, ast *, ast
 void eval2icode (ast *);
 value *constExprValue (ast *, int);
 bool constExprTree (ast *);
+void checkNullInitialiser (symbol *);
+void checkNullToNonoptional (sym_link *, ast *);
 int setAstFileLine (ast *tree, const char *filename, int lineno);
 symbol *funcOfType (const char *name, sym_link *rtype, sym_link *argtype, int nArgs, int rent);
 symbol *funcOfType2 (const char *name, sym_link *rtype, sym_link *largtype, sym_link *rargtype, int rent);

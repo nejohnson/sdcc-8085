@@ -1295,7 +1295,7 @@ op8_cost (const asmop *op, int offset)
   switch (op->type)
     {
     case AOP_REG:
-      if (op->aopu.aop_reg[offset]->rIdx == IYL_IDX || op->aopu.aop_reg[offset]->rIdx == IYH_IDX) // eZ80
+      if (op->aopu.aop_reg[offset]->rIdx == IYL_IDX || op->aopu.aop_reg[offset]->rIdx == IYH_IDX) // eZ80, Z80N.
         {
           wassert (HAS_IYL_INST);
           cost (2, 2);
@@ -10664,10 +10664,11 @@ genPlus (iCode * ic)
       {
         if (ic->result->aop->regs[A_IDX] >= 0 && ic->result->aop->regs[A_IDX] != size) // Don't overwrite still-needed a.
           {
-            if (aopInReg (ic->result->aop, cached[size], H_IDX) && isRegDead (L_IDX, ic) && ic->result->aop->regs[L_IDX] < 0)
+            if ((aopInReg (ic->result->aop, cached[size], H_IDX) || isRegDead (H_IDX, ic) && ic->result->aop->regs[H_IDX] < 0) &&
+              isRegDead (L_IDX, ic) && ic->result->aop->regs[L_IDX] < 0)
               {
                 _pop (PAIR_HL);
-                _push (PAIR_HL);
+                cheapMove (ic->result->aop, cached[size], ASMOP_H, 0, false);
               }
             else if (IS_SM83 || IS_TLCS870 || // These don't have ex (sp), hl
               aopInReg (ic->result->aop, cached[size], L_IDX) || aopInReg (ic->result->aop, cached[size], H_IDX))
@@ -10679,6 +10680,9 @@ genPlus (iCode * ic)
                 cheapMove (ic->result->aop, cached[size], ASMOP_H, 0, false);
                 emit2 ("ex (sp), hl");
                 cost2 (1, 2, -1, 3, 19, 16, 15, 15, -1, 14, -1, 8, 8, 5, 5);
+                adjustStack (2, false,
+                  isRegDead (BC_IDX, ic) && ic->result->aop->regs[B_IDX] < 0 && ic->result->aop->regs[C_IDX] < 0,
+                  isRegDead (DE_IDX, ic) && ic->result->aop->regs[D_IDX] < 0 && ic->result->aop->regs[E_IDX] < 0, false, false);
               }
           }
         else
@@ -11069,30 +11073,40 @@ genSub (const iCode *ic, asmop *result, asmop *left, asmop *right)
               genMove (ASMOP_HL, right, false, true, false, false);
               emit3 (offset ? A_SBC : A_SUB, ASMOP_A, offset ? ASMOP_H : ASMOP_L);
             }
-          else if (!offset)
-            {
-              if (!IS_SM83 && aopIsLitVal (left, offset, 1, 0x00) && aopInReg (right, offset, A_IDX))
-                emit3 (A_NEG, /*ASMOP_A*/0, 0); // Todo: Make eZ80 assembler support "neg a" instead of just "neg"!
-              else
-                {
-                  if (aopIsLitVal (left, offset, 1, 0x00) && !aopInReg (left, offset, A_IDX))
-                    emit3 (A_XOR, ASMOP_A, ASMOP_A);
-                  else
-                    {
-                      if (aopInReg (right, offset, A_IDX))
-                        UNIMPLEMENTED;
-                      cheapMove (ASMOP_A, 0, left, offset, true);
-                    }
-                  if ((aopInReg (right, offset, L_IDX) || aopInReg (right, offset, H_IDX)) && pushed_hl)
-                    {
-                      _pop (PAIR_HL);
-                      pushed_hl = false;
-                    }
-                  emit3_o (A_SUB, ASMOP_A, 0, right, offset);
-                }
-            }
           else if (offset && aopIsLitVal (left, offset, 1, 0x00) && aopIsLitVal (right, offset, 1, 0x00))
             emit3 (A_SBC, ASMOP_A, ASMOP_A);
+          else if (!offset && !IS_SM83 && aopIsLitVal (left, offset, 1, 0x00) && aopInReg (right, offset, A_IDX))
+            emit3 (A_NEG, /*ASMOP_A*/0, 0); // Todo: Make eZ80 assembler support "neg a" instead of just "neg"!
+          else if (aopInReg (right, offset, A_IDX))
+            {
+              asmop *tmpaop =
+                b_dead && !aopInReg (left, offset, B_IDX) ? ASMOP_B :
+                c_dead && !aopInReg (left, offset, C_IDX) ? ASMOP_C : 
+                d_dead && !aopInReg (left, offset, D_IDX) ? ASMOP_D :
+                e_dead && !aopInReg (left, offset, E_IDX) ? ASMOP_E :
+                NULL;
+              if (!tmpaop)
+                UNIMPLEMENTED;
+              else
+                {
+                  emit3 (A_LD, tmpaop, ASMOP_A);
+                  cheapMove (ASMOP_A, 0, left, offset, true);
+                  emit3 (offset ? A_SBC : A_SUB, ASMOP_A, tmpaop);
+                }
+            }
+          else if (!offset)
+            {
+              if (aopIsLitVal (left, offset, 1, 0x00) && !aopInReg (left, offset, A_IDX))
+                emit3 (A_XOR, ASMOP_A, ASMOP_A);
+              else
+                cheapMove (ASMOP_A, 0, left, offset, true);
+              if ((aopInReg (right, offset, L_IDX) || aopInReg (right, offset, H_IDX)) && pushed_hl)
+                {
+                  _pop (PAIR_HL);
+                  pushed_hl = false;
+                }
+              emit3_o (A_SUB, ASMOP_A, 0, right, offset);
+            }
           else if (offset && size == 1 && aopIsLitVal (left, offset, 1, 0x00) && !aopInReg (left, offset, A_IDX)) // For the last byte, we can do an optimization that results in the same value in a, but different carry.
             {
               emit3 (A_SBC, ASMOP_A, ASMOP_A);
@@ -11492,7 +11506,8 @@ genEor (const iCode *ic, iCode *ifx, asmop *result_aop, asmop *left_aop, asmop *
             continue;
           }
         else if (IS_TLCS90 && aopSame (result_aop, i, left_aop, i, 1) &&
-          left_aop->type == AOP_REG && (right_aop->type == AOP_LIT || right_aop->type == AOP_IMMD))
+          left_aop->type == AOP_REG && !aopInReg (result_aop, i, IYL_IDX) && !aopInReg (result_aop, i, IYH_IDX) &&
+          (right_aop->type == AOP_LIT || right_aop->type == AOP_IMMD))
           {
             emit3_o (A_XOR, left_aop, i, right_aop, i);
             i++;
@@ -12030,7 +12045,6 @@ genMult (iCode *ic)
   wassertl (IC_RIGHT (ic)->aop->type == AOP_LIT, "Right must be a literal.");
 
   val = (int) ulFromVal (IC_RIGHT (ic)->aop->aopu.aop_lit);
-  wassertl (val != 1, "Can't multiply by 1");
 
   // Try to use mlt.
   if ((IS_Z180 || IS_EZ80 || IS_Z80N) && ic->left->aop->size == 1 && ic->right->aop->size == 1 &&
@@ -14093,7 +14107,7 @@ genAnd (const iCode *ic, iCode *ifx)
 
           if ((right->aop->type == AOP_SFR || (aopInReg (right->aop, i, IYL_IDX) || aopInReg (right->aop, i, IYH_IDX)) && !HAS_IYL_INST) && hl_free)
             {
-              cheapMove (ASMOP_L, 0, left->aop, i, false);
+              cheapMove (ASMOP_L, 0, right->aop, i, false);
               emit3 (A_AND, ASMOP_A, ASMOP_L);
             }
           else if (right->aop->type == AOP_SFR || !HAS_IYL_INST && (aopInReg (right->aop, i, IYL_IDX) || aopInReg (right->aop, i, IYH_IDX)))
@@ -16796,13 +16810,21 @@ genPointerGet (const iCode *ic)
           if (!regalloc_dry_run)        // Todo: More exact cost.
             {
               struct dbuf_s dbuf;
-
               dbuf_init (&dbuf, 128);
               dbuf_tprintf (&dbuf, "!mems", getPairName (left->aop));
               aopPut (result->aop, dbuf_c_str (&dbuf), 0);
               dbuf_destroy (&dbuf);
             }
           ld_cost (result->aop, 0, aopInReg(result->aop, 0, A_IDX) ? ASMOP_L : ASMOP_A, 0, true);
+        }
+      else if (!IS_SM83 && getPairId (left->aop) == PAIR_DE && surviving_a && (aopInReg(result->aop, 0, C_IDX) || aopInReg(result->aop, 0, B_IDX))) // ex is cheaper than save/restore a.
+        {
+          emit3w (A_EX, ASMOP_DE, ASMOP_HL);
+          if (!regalloc_dry_run)
+            emit2 ("ld %s, !*hl", aopGet (result->aop, 0, false));
+          cost2 (1, 2, 1, 1, 7, 6, 5, 5, 8, 6, 2, 2, 2, 2, 2);
+          if (!isRegDead (HL_IDX, ic) || !isRegDead (DE_IDX, ic))
+            emit3w (A_EX, ASMOP_DE, ASMOP_HL);
         }
       else
         {

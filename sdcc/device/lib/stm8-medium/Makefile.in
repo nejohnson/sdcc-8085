@@ -1,0 +1,36 @@
+# libc/stm8 Makefile
+
+srcdir		= @srcdir@
+top_srcdir      = @top_srcdir@
+top_builddir	= @top_builddir@
+abs_top_builddir = @abs_top_builddir@
+
+include $(srcdir)/../common_files.mk
+
+# user configuration
+VPATH		= $(srcdir):$(std_lib_dirs)
+AS		= $(top_builddir)/bin/asst8
+ASFLAGS		= -plosgff
+PORT_CRT	= crt0.rel
+LIB_TYPE	= ASXXXX
+LIB		= stm8.lib
+
+
+PORT_SDCC = $(COMMON_SDCC) \
+  $(COMMON_SDCC_LL) \
+  _fast_long_neg \
+  _mulschar \
+  __mulsint2slong \
+  __mululonguchar2ulonglong
+
+PORT_FLOAT = $(COMMON_FLOAT)
+
+PORT_LIBC = $(COMMON_LIBC) \
+  $(COMMON_LIBC_STRUCT_RET) \
+  atomic_flag_clear \
+  atomic_flag_test_and_set
+
+PORT_LIBM = $(COMMON_LIBM)
+
+include $(srcdir)/../library_build.mk
+include $(srcdir)/../asxxxx_build.mk

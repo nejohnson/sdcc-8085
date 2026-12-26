@@ -185,6 +185,34 @@ replace restart {
 } if canAssign(%5 %1), canAssign(%6 %2), notSame(%5 %2), notSame(%3 %4)
 
 replace restart {
+	ld	%6 (ix), %1
+	ld	%7 (ix), %2
+	ld	%8 (ix), %3
+	ld	%5, %6 (ix)
+} by {
+	ld	%6 (ix), %1
+	ld	%7 (ix), %2
+	ld	%8 (ix), %3
+	; common peephole 11a loaded %5 from %1 directly instead of going through %6 (ix).
+	ld	%5, %1
+} if canAssign(%5 %1), same(%5 'a' 'b' 'c' 'd' 'e' 'h' 'l' 'iyl' 'iyh')
+
+replace restart {
+	ld	%6 (ix), %1
+	ld	%7 (ix), %2
+	ld	%8 (ix), %3
+	ld	%9 (ix), %4
+	ld	%5, %6 (ix)
+} by {
+	ld	%6 (ix), %1
+	ld	%7 (ix), %2
+	ld	%8 (ix), %3
+	ld	%9 (ix), %4
+	; common peephole 11b loaded %5 from %1 directly instead of going through %6 (ix).
+	ld	%5, %1
+} ifcanAssign(%5 %1), same(%5 'a' 'b' 'c' 'd' 'e' 'h' 'l' 'iyl' 'iyh')
+
+replace restart {
 	ld	%1, %2 (%3)
 	ld	%4, %1
 } by {
@@ -528,6 +556,14 @@ replace restart {
 	or	a, #%3
 } if operandsLiteral(%1 %2), immdInRange(0x00 0xFF '|' %1 %2 %x3)
 
+replace restart {
+	rr	%1
+	res	7, %1
+} by {
+	; common peephole 40c merged mask into shift.
+	srl	%1
+} if notVolatile(%1), notUsed('sf' 'zf' 'pf')
+	
 replace restart {
 	ld	%1, %2
 	ld	%1, %3
@@ -1001,12 +1037,32 @@ replace restart {
 } if operandsLiteral(%3), immdInRange(0 256 '+' %3 1 %4), notUsed('f')
 
 replace restart {
+	inc	hl
+	ld	%1, #%2
+	add	hl, %1
+} by {
+	ld	%1, #%2+1
+	add	hl, %1
+	; peephole 77b moved increment of hl to constant.
+} if notUsed(%1), notUsed('hf')
+
+replace restart {
 	ld	%1, #%2 + %3
 	dec	%1
 } by {
 	ld	%1, #%2 + %4
 	; common peephole 77c decremented immediate.
 } if operandsLiteral(%3), immdInRange(0 256 '-' %3 1 %4), notUsed('f')
+
+replace restart {
+	dec	hl
+	ld	%1, #%2
+	add	hl, %1
+} by {
+	ld	%1, #%2-1
+	add	hl, %1
+	; peephole 77d moved decrement of hl to constant.
+} if notUsed(%1), notUsed('hf')
 
 replace restart {
 	jp	nc, %1
@@ -1679,6 +1735,36 @@ replace restart {
 	ld	%3, a
 	; common peephole 121b replaced constant #0x00 by a (which has just been tested to be #0x00).
 }
+
+replace restart {
+	add	a, a
+	add	a, #0x02
+} by {
+	inc	a
+	; common peephole 121c incremented a once instead of adding #0x02 to a.
+	add	a, a
+} if notUsed('hf' 'pf' 'cf')
+
+replace restart {
+	add	a, a
+	add	a, a
+	add	a, #0x04
+} by {
+	inc	a
+	; common peephole 121d incremented a once instead of adding #0x04 to a.
+	add	a, a
+	add	a, a
+} if notUsed('hf' 'pf' 'cf')
+
+replace restart {
+	add	hl, hl
+	inc	hl
+	inc	hl
+} by {
+	inc	hl
+	; common peephole 121e incremented hl once instead of twice.
+	add	hl, hl
+} if notUsed('hf' 'nf' 'cf')
 
 replace restart {
 	ld	a, #%1

@@ -731,7 +731,7 @@ updateOpRW (asmLineNode *aln, const char *op_in, const char *optype)
   if (bit_sep && bit_sep[1] >= '0' && bit_sep[1] <= '7')
     bit = bit_sep[1] - '0';
   opdat = bsearch (op, mcs51operandDataTable,
-                   sizeof(mcs51operandDataTable)/sizeof(mcs51operanddata),
+                   NELEM (mcs51operandDataTable),
                    sizeof(mcs51operanddata), mcs51operandCompare);
 
   if (opdat && strchr(optype, 'r'))
@@ -866,7 +866,7 @@ asmLineNodeFromLineNode (lineNode *ln)
   int opsize;
   const char *p;
   char inst[8];
-  mcs51opcodedata *opdat;
+  const mcs51opcodedata *opdat;
   bool op_ignore_case;
 
   p = ln->line;
@@ -884,7 +884,9 @@ asmLineNodeFromLineNode (lineNode *ln)
     }
   *op = '\0';
 
-  if (*p == ';' || *p == ':' || *p == '=')
+  /* a label, an assignment, or a comment without an instruction.
+     In "nop; text" the comment follows the mnemonic directly.  */
+  if (*p == ':' || *p == '=' || (*p == ';' && !*inst))
     return aln;
 
   p = skip_spaces (p);
@@ -922,7 +924,7 @@ asmLineNodeFromLineNode (lineNode *ln)
   aln->regsWritten = newBitVect (END_IDX);
 
   opdat = bsearch (inst, mcs51opcodeDataTable,
-                   sizeof(mcs51opcodeDataTable)/sizeof(mcs51opcodedata),
+                   NELEM (mcs51opcodeDataTable),
                    sizeof(mcs51opcodedata), mcs51opcodeCompare);
 
   if (opdat)
@@ -970,10 +972,10 @@ getRegsWritten (lineNode *line)
 
 static const char * models[] =
 {
-  "small",  "small-xstack",  "small-stack-auto",  "small-xstack-auto",
-  "medium", "medium-xstack", "medium-stack-auto", "medium-xstack-auto",
-  "large",  "large-xstack",  "large-stack-auto",  "large-xstack-auto",
-  "huge",   "huge-xstack",   "huge-stack-auto",   "huge-xstack-auto",
+  "mcs51-small",  "mcs51-small-xstack",  "mcs51-small-stack-auto",  "mcs51-small-xstack-auto",
+  "mcs51-medium", "mcs51-medium-xstack", "mcs51-medium-stack-auto", "mcs51-medium-xstack-auto",
+  "mcs51-large",  "mcs51-large-xstack",  "mcs51-large-stack-auto",  "mcs51-large-xstack-auto",
+  "mcs51-huge",   "mcs51-huge-xstack",   "mcs51-huge-stack-auto",   "mcs51-huge-xstack-auto",
 };
 
 static const char *
@@ -1024,7 +1026,7 @@ static const char *_asmCmd[] =
   "sdas8051", "$l", "$3", "$2", "$1.asm", NULL
 };
 
-static const char * const _libs[] = { "mcs51", STD_LIB, STD_INT_LIB, STD_LONG_LIB, STD_FP_LIB, NULL, };
+static const char *const _libs[] = { "libsdcc", "libsdccf", "libc", "libm", NULL };
 
 /* Globals */
 PORT mcs51_port =
