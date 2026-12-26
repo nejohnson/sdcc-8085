@@ -2,11 +2,9 @@
 
   main.c - pic16 specific general functions.
 
-   Written by - Scott Dattalo scott@dattalo.com
-   Ported to PIC16 by - Martin Dubuc m.debuc@rogers.com
-
-   Note that mlh prepended _pic16_ on the static functions.  Makes
-   it easier to set a breakpoint using the debugger.
+  Copyright (c) 2000, Scott Dattalo scott@dattalo.com
+  Copyright (c) 2002, Martin Dubuc m.dubuc@rogers.com
+  Copyright (c) 2026, Gabriele Gorla
 
 
    This program is free software; you can redistribute it and/or modify it
@@ -184,6 +182,32 @@ _pic16_regparm (sym_link * l, bool reentrant)
 {
   if (IFFUNC_HASVARARGS (regParmFuncType))
     return 0;
+
+  /* Struct parameters are not passed in registers: the frontend
+     then passes them by value (memcpy into the parameter storage
+     or onto the stack), which the pic16 backend supports, unlike
+     the register-pointer convention other ports use (cf. mcs51). */
+  if (IS_STRUCT (l))
+    return 0;
+
+  /* In a reentrant function that also has struct parameters, the
+     struct parameters get contiguous stack slots from allocParms(),
+     which skips register parameters, while genCall() pushes the
+     register-parameter SENDs interleaved with them on the stack.
+     The callee's register-parameter slots are allocated as locals
+     at the frame base and would overlap the struct slots, and any
+     following struct parameter would be read at the wrong offset
+     (gcc-torture-execute-struct-ret-1).  Pass such scalar parameters
+     on the stack as well so that caller and callee agree on the
+     layout. */
+  if (reentrant)
+    {
+      value *args;
+
+      for (args = FUNC_ARGS (regParmFuncType); args; args = args->next)
+        if (IS_STRUCT (args->type))
+          return 0;
+    }
 
   /* force all parameters via SEND/RECEIVE */
   if(0 /*pic16_options.ip_stack*/) {
@@ -1226,7 +1250,7 @@ static bool
 hasExtBitOp (int op, sym_link *left, int right)
 {
   unsigned int lbits = bitsForType (left);
-  return (op == ROT && ((right & lbits) == 1 || (right % lbits) == lbits - 1) ||
+  return (op == ROT && ((right % lbits) == 1 || (right % lbits) == lbits - 1) ||
     op == GETABIT);
 }
 
@@ -1312,14 +1336,14 @@ PORT pic16_port =
     3,      /* banked func ptr */
     1,      /* bit */
     4,      /* float */
-    0,      /* _BitInt (in bits) */
+    64,     /* _BitInt (in bits) */
   },
     /* generic pointer tags */
   {
     0x00,   /* far */
-    0x80,   /* near */
+    0x00,   /* near */
     0x00,   /* xstack */
-    0x00    /* code */
+    0x80    /* code */
   },
   {
     "XSEG    (XDATA)",      // xstack

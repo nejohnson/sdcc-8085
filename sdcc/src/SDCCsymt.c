@@ -789,7 +789,7 @@ mergeSpec (sym_link * dest, sym_link * src, const char *name)
   if ((SPEC_SHORT (src)  || SPEC_LONG (src)  || SPEC_LONGLONG (src)) &&
       (SPEC_SHORT (dest) || SPEC_LONG (dest) || SPEC_LONGLONG (dest)))
     {
-      if (!(options.std_c99 && SPEC_LONG (src) && SPEC_LONG (dest) && !TARGET_IS_PIC14)) /* C99 has long long */
+      if (!(options.std_c99 && SPEC_LONG (src) && SPEC_LONG (dest))) /* C99 has long long */
         werror (E_SHORTLONG, name);
     }
 
@@ -1535,7 +1535,7 @@ arraySizes (sym_link *type, const char *name)
 /* hasVariableArrayBound - check one resolved array dimension        */
 /*------------------------------------------------------------------*/
 static bool
-hasVariableArrayBound (const sym_link *type)
+hasVariableArrayBound (sym_link *type)
 {
   return (IS_ARRAY (type) && DCL_ARRAY_LENGTH_TYPE (type) != ARRAY_LENGTH_KNOWN_CONST &&
           DCL_ARRAY_LENGTH_TYPE (type) != ARRAY_LENGTH_UNKNOWN);
@@ -1545,7 +1545,7 @@ hasVariableArrayBound (const sym_link *type)
 /* isVariablyModifiedType - look for a VLA in the type chain        */
 /*------------------------------------------------------------------*/
 static bool
-isVariablyModifiedType (const sym_link *type)
+isVariablyModifiedType (sym_link *type)
 {
   for (; IS_DECL (type); type = type->next)
     if (hasVariableArrayBound (type))
@@ -1558,7 +1558,7 @@ isVariablyModifiedType (const sym_link *type)
 /* isVariableLengthArrayType - check the resolved array dimensions   */
 /*------------------------------------------------------------------*/
 bool
-isVariableLengthArrayType (const sym_link *type)
+isVariableLengthArrayType (sym_link *type)
 {
   /* An inner array can make the size variable, but an array behind a
      pointer does not affect the size of the pointer object. */
@@ -2769,6 +2769,38 @@ leaveBlockScope (int block)
     }
 }
 
+/*------------------------------------------------------------------*/
+/* comparisonPointerType - select the operand type that can hold    */
+/* both pointers, or return NULL if no preference is established.   */
+/*------------------------------------------------------------------*/
+static sym_link *
+comparisonPointerType (sym_link *type1, sym_link *type2)
+{
+  sym_link *generic, *specific;
+
+  if (!IS_PTR (type1) || !IS_PTR (type2) ||
+      IS_GENPTR (type1) == IS_GENPTR (type2) ||
+      IS_FUNCPTR (type1) || IS_FUNCPTR (type2) ||
+      getAddrspace (type1->next) != getAddrspace (type2->next) ||
+      !similarTypes (type1->next, type2->next))
+    return NULL;
+
+  generic = IS_GENPTR (type1) ? type1 : type2;
+  specific = IS_GENPTR (type1) ? type2 : type1;
+
+  if (IS_FARPTR (specific))
+    {
+      if (port->far_in_generic)
+        return generic;
+      if (port->generic_in_far)
+        return specific;
+    }
+  else
+    return generic;
+
+  return NULL;
+}
+
 symbol *
 getAddrspace (sym_link *type)
 {
@@ -2917,6 +2949,22 @@ computeType (sym_link * type1, sym_link * type2, RESULT_TYPE resultType, int op)
 #if 0
   printf("computeType %d types ", op); printTypeChain (type1, stdout); printf (" vs. "); printTypeChain (type2, 0);
 #endif
+
+  switch (op)
+    {
+    case EQ_OP:
+    case NE_OP:
+    case '<':
+    case '>':
+    case LE_OP:
+    case GE_OP:
+      rType = comparisonPointerType (type1, type2);
+      if (rType)
+        return gatherPtrTypeQual (copyLinkChain (rType), rType == type1 ? type2 : type1);
+      break;
+    default:
+      break;
+    }
 
   /* Conditional operator has some special type conversion rules */
   if (op == ':')
@@ -3216,8 +3264,8 @@ computeType (sym_link * type1, sym_link * type2, RESULT_TYPE resultType, int op)
                               && !IS_CHAR (etype1)) ||  /* same for 2nd operand */
                              (SPEC_USIGN (etype2) && !(bitsForType (etype2) < bitsForType (reType)) && !IS_CHAR (etype2)) ||    /* if both are 'unsigned char' and not promoted
                                                                                                                                    let the result be unsigned too */
-                             (SPEC_USIGN (etype1) && IS_CHAR (etype1)
-                              && (SPEC_USIGN (etype2) && IS_CHAR (etype2) || op == LEFT_OP || op == RIGHT_OP || op == ROT) && IS_CHAR (reType))) ||
+                             ((SPEC_USIGN (etype1) && IS_CHAR (etype1) || IS_BOOLEAN (etype1))
+                              && (SPEC_USIGN (etype2) && IS_CHAR (etype2) || IS_BOOLEAN (etype2) || op == LEFT_OP || op == RIGHT_OP || op == ROT) && IS_CHAR (reType))) ||
                              SPEC_USIGN (etype1) && SPEC_USIGN (etype2) && IS_BITINT (rType) ||  // unsigned _BitInt stays unsigned.
                              SPEC_USIGN (etype1) && SPEC_USIGN (etype2) && bitsForType (etype1) <= bitsForType (reType) && bitsForType (etype2) < bitsForType (reType)) // keep operations on small unsigned bit-fields unsigned.
     SPEC_USIGN (reType) = 1;

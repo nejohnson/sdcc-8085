@@ -1,9 +1,9 @@
 /*-------------------------------------------------------------------------
   pcode.c - post code generation
 
-  Copyright (C) 2000, Scott Dattalo scott@dattalo.com
-  PIC16 port:
-  Copyright (C) 2002, Martin Dubuc m.dubuc@rogers.com
+  Copyright (c) 2000, Scott Dattalo scott@dattalo.com
+  Copyright (c) 2002, Martin Dubuc m.dubuc@rogers.com
+  Copyright (c) 2026, Gabriele Gorla
 
   This program is free software; you can redistribute it and/or modify it
   under the terms of the GNU General Public License as published by the
@@ -4900,6 +4900,11 @@ char *pic16_get_op(pCodeOp *pcop, char *buffer, size_t size)
                             PCOI(pcop)->offset);
                     exit(1);
                 }
+                if (PCOI(pcop)->offset == 2 && PCOI(pcop)->_const) {
+                    /* Tag byte of a code-space pointer. */
+                    SNPRINTF(s, size, "0x%02x", GPTYPE_CODE);
+                    return (buffer);
+                }
                 if (PCOI(pcop)->offset > 0) {
                     if(PCOI(pcop)->index) {
                         SNPRINTF(s,size, "%s(%s + %d)",
@@ -7411,8 +7416,10 @@ void pic16_OptimizeJumps (void)
           if (PCI(pc)->op == POC_BRA) maxDist = MAX_DIST_BRA;
           if (PCI(pc)->op == POC_GOTO) maxDist = MAX_DIST_GOTO;
 
-          /* be careful NOT to make the jump instruction longer (might break previously shortened jumps!) */
-          if (lastTargetOp && newDist <= maxDist && lastTargetOp != PCI(pc)->pcop
+          /* be careful NOT to make the jump instruction longer (might break previously shortened jumps!)
+           * newDist is signed: a far backward target is negative and must not
+           * pass the range check below just because it is < maxDist */
+          if (lastTargetOp && (newDist < 0 ? -newDist : newDist) <= maxDist && lastTargetOp != PCI(pc)->pcop
               && strcmp (lastTargetOp->name, PCI(pc)->pcop->name) != 0) {
             //fprintf (stderr, "(1) ");pc->print(stderr, pc); fprintf (stderr, " --> %s\n", lastTargetOp->name);
             if (pic16_pcode_verbose) { pic16_pCodeInsertAfter (pc->prev, pic16_newpCodeCharP("(1) jump chain resolved")); }
@@ -10943,24 +10950,26 @@ static defmap_t *createDefmap (pCode *pc, defmap_t *list) {
     list = newDefmap (SPO_TOSU, 0xff, 0xff, 0, 1, pc, newValnum (), list);
     break;
 
-  case POC_CALL: // return values (and arguments?): WREG, PRODx, FSR0L
-  case POC_RCALL: // return values (and arguments?): WREG, PRODx, FSR0L
+  case POC_CALL: // return values (and arguments?): WREG, PRODx, FSR0x
+  case POC_RCALL: // return values (and arguments?): WREG, PRODx, FSR0x
     list = newDefmap (SPO_WREG, 0xff, 0xff, 1, 1, pc, newValnum (), list);
     list = newDefmap (SPO_PRODL, 0xff, 0xff, 1, 1, pc, newValnum (), list);
     list = newDefmap (SPO_PRODH, 0xff, 0xff, 1, 1, pc, newValnum (), list);
     list = newDefmap (SPO_FSR0L, 0xff, 0xff, 1, 1, pc, newValnum (), list);
+    list = newDefmap (SPO_FSR0H, 0xff, 0xff, 1, 1, pc, newValnum (), list);
 
     /* needs correctly set-up stack pointer */
     list = newDefmap (SPO_FSR1L, 0xff, 0x00, 1, 0, pc, 0, list);
     list = newDefmap (SPO_FSR1H, 0xff, 0x00, 1, 0, pc, 0, list);
     break;
 
-  case POC_RETLW: // return values: WREG, PRODx, FSR0L
+  case POC_RETLW: // return values: WREG, PRODx, FSR0x
     /* pseudo read on (possible) return values */
     // WREG is handled below via outCond
     list = newDefmap (SPO_PRODL, 0xff, 0x00, 1, 0, pc, 0, list);
     list = newDefmap (SPO_PRODH, 0xff, 0x00, 1, 0, pc, 0, list);
     list = newDefmap (SPO_FSR0L, 0xff, 0x00, 1, 0, pc, 0, list);
+    list = newDefmap (SPO_FSR0H, 0xff, 0x00, 1, 0, pc, 0, list);
 
     /* caller's stack pointers must be restored */
     list = newDefmap (SPO_FSR1L, 0xff, 0x00, 1, 0, pc, 0, list);
@@ -10969,13 +10978,14 @@ static defmap_t *createDefmap (pCode *pc, defmap_t *list) {
     list = newDefmap (SPO_FSR2H, 0xff, 0x00, 1, 0, pc, 0, list);
     break;
 
-  case POC_RETURN: // return values; WREG, PRODx, FSR0L
-  case POC_RETFIE: // return value: WREG, PRODx, FSR0L
+  case POC_RETURN: // return values; WREG, PRODx, FSR0x
+  case POC_RETFIE: // return value: WREG, PRODx, FSR0x
     /* pseudo read on (possible) return values */
     list = newDefmap (SPO_WREG, 0xff, 0x00, 1, 0, pc, 0, list);
     list = newDefmap (SPO_PRODL, 0xff, 0x00, 1, 0, pc, 0, list);
     list = newDefmap (SPO_PRODH, 0xff, 0x00, 1, 0, pc, 0, list);
     list = newDefmap (SPO_FSR0L, 0xff, 0x00, 1, 0, pc, 0, list);
+    list = newDefmap (SPO_FSR0H, 0xff, 0x00, 1, 0, pc, 0, list);
 
     /* caller's stack pointers must be restored */
     list = newDefmap (SPO_FSR1L, 0xff, 0x00, 1, 0, pc, 0, list);
