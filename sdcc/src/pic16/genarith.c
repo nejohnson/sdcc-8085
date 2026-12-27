@@ -1,13 +1,12 @@
 /*-------------------------------------------------------------------------
   genarith.c - source file for code generation - arithmetic
 
-  Copyright (C) 1998, Sandeep Dutta . sandeep.dutta@usa.net
-  Copyright (C) 1999, Jean-Louis VERN.jlvern@writeme.com
-  Bug Fixes  -  Wojciech Stryjewski  wstryj1@tiger.lsu.edu (1999 v2.1.9a)
-  PIC port:
-  Copyright (C) 2000, Scott Dattalo scott@dattalo.com
-  PIC16 port:
-  Copyright (C) 2002, Martin Dubuc m.dubuc@rogers.com
+  Copyright (c) 1998, Sandeep Dutta . sandeep.dutta@usa.net
+  Copyright (c) 1999, Jean-Louis VERN.jlvern@writeme.com
+  Copyright (c) 1999, Wojciech Stryjewski  wstryj1@tiger.lsu.edu
+  Copyright (c) 2000, Scott Dattalo scott@dattalo.com
+  Copyright (c) 2002, Martin Dubuc m.dubuc@rogers.com
+  Copyright (c) 2026, Gabriele Gorla
 
   This program is free software; you can redistribute it and/or modify it
   under the terms of the GNU General Public License as published by the
@@ -23,11 +22,6 @@
   along with this program; if not, write to the Free Software
   Foundation, 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 -------------------------------------------------------------------------*/
-/*
-  Notes:
-  000123 mlh    Moved aopLiteral to SDCCglue.c to help the split
-                Made everything static
-*/
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -462,7 +456,7 @@ static void emitMOVWF(operand *reg, int offset)
 
 #if 1
 
-static void genAddLit (iCode *ic, int lit)
+static void genAddLit (iCode *ic, unsigned long long lit)
 {
 
   int size,same;
@@ -478,7 +472,17 @@ static void genAddLit (iCode *ic, int lit)
   same = pic16_sameRegs(AOP(left), AOP(result));
   size = pic16_getDataSize(result);
 
-  if ((AOP_PCODE == AOP_TYPE(left))
+  if (pic16_isCodeSpaceSymOp (left))
+  {
+      /* left is a variable in code space: its contents (not its address)
+         are the operand, so load them into the result and add in place */
+      int count = min (AOP_SIZE (left), size);
+      pic16_loadCodeSpaceSymOp (left, AOP(result), 0, count);
+      for (offset = count; offset < size; offset++)
+          pic16_emitpcode (POC_CLRF, pic16_popGet (AOP(result), offset));
+      same = 1;
+  }
+  else if ((AOP_PCODE == AOP_TYPE(left))
           && (PO_IMMEDIATE == AOP(left)->aopu.pcop->type))
   {
       /* see #1888004 for an example case for this */
@@ -491,6 +495,14 @@ static void genAddLit (iCode *ic, int lit)
   } // if
 
   if(same) {
+
+    /* Result bytes beyond the left operand's size do not contain the
+       left operand (e.g. adding a generic-pointer literal to a 2-byte
+       offset: the tag byte register is uninitialised and the add below
+       would accumulate into garbage).  Extend the left operand into
+       them first, as the not-same-registers path below does. */
+    if (!pic16_isCodeSpaceSymOp (left) && AOP_SIZE (left) < size)
+      pic16_addSign (result, AOP_SIZE (left), !IS_UNSIGNED (operandType (left)));
 
     /* Handle special cases first */
     if(size == 1)
@@ -778,7 +790,7 @@ static void genAddLit (iCode *ic, int lit)
     /* this fails when result is an SFR because value is written there
      * during addition and not at the end */
 
-static void genAddLit (iCode *ic, int lit)
+static void genAddLit (iCode *ic, unsigned long long lit)
 {
 
   int size,sizeL,same;
@@ -1156,6 +1168,7 @@ void pic16_genPlus (iCode *ic)
         if (AOP_TYPE(left) == AOP_CRY &&
                 AOP_TYPE(right) == AOP_CRY) {
                 pic16_genPlusBits (ic);
+                pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
                 goto release ;
         }
 
@@ -1182,26 +1195,31 @@ void pic16_genPlus (iCode *ic)
                                 //pic16_aopPut(AOP(result),"a",offset++);
                         }
                 }
+        pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
         goto release ;
         } // left == CRY
 
         /* if I can do an increment instead
         of add then GOOD for ME */
         if (pic16_genPlusIncr (ic) == TRUE)
-                goto release;
+          {
+            pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
+            goto release;
+          }
 
         size = pic16_getDataSize(result);
 
         if(AOP(right)->type == AOP_LIT) {
                 /* Add a literal to something else */
                 //bool know_W=0;
-                unsigned lit = (unsigned) ulFromVal (AOP(right)->aopu.aop_lit);
+                unsigned long long lit = ulFromVal (AOP(right)->aopu.aop_lit);
                 //unsigned l1=0;
 
                 //offset = 0;
                 DEBUGpic16_emitcode(";","adding lit to something. size %d",size);
 
                 genAddLit (ic,  lit);
+                pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
                 goto release;
 
         } else if(AOP_TYPE(right) == AOP_CRY) {
@@ -1275,6 +1293,8 @@ void pic16_genPlus (iCode *ic)
                         pic16_emitpcode(POC_ADDFW, pic16_popGet(AOP(right),0));
                         if ( AOP_TYPE(result) != AOP_ACC)
                                 pic16_emitpcode(POC_MOVWF,pic16_popGet(AOP(result),0));
+
+                        pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
                         goto release; // we're done, since WREG is 1 byte
                 }
 
@@ -1337,6 +1357,7 @@ void pic16_genPlus (iCode *ic)
                                 }
 
                         }
+                        pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
                         goto release;
 
                 } else {
@@ -1406,6 +1427,7 @@ void pic16_genPlus (iCode *ic)
                             pic16_emitpcode (POC_ADDWFC, pic16_popGet (AOP(result), i));
                           }
                         } // for i
+                        pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
                         goto release;
                 }
 
@@ -1551,12 +1573,63 @@ void pic16_addSign(operand *result, int offset, int sign)
 }
 
 /*-----------------------------------------------------------------*/
+/* pic16_maskBitIntTop - mask the top byte of a _BitInt result       */
+/*   whose width is not a multiple of 8.  For unsigned types the     */
+/*   padding bits are cleared; for signed types the sign bit is      */
+/*   replicated into the padding bits.                               */
+/*-----------------------------------------------------------------*/
+void
+pic16_maskBitIntTop (operand *result, sym_link *type)
+{
+  /* Only mask operands whose type itself is _BitInt.  Using
+     getSpec() here would also match pointers to _BitInt (e.g. the
+     va_arg pointer arithmetic in pic16_genPlus) and mask the
+     pointer's top byte instead of a value's. */
+  sym_link *spec = type;
+  if (!IS_BITINT (spec))
+    return;
+  int width = SPEC_BITINTWIDTH (spec);
+  int size = pic16_getDataSize (result);
+  if (width % 8 == 0 || size <= 0)
+    return;
+  int topbyteidx = size - 1;
+  int sign_bit_pos = (width - 1) % 8;
+  int keep_mask = (1 << (sign_bit_pos + 1)) - 1;
+  int padding_mask = 0xFF & ~keep_mask;
+  pCodeOp *top = pic16_popGet (AOP (result), topbyteidx);
+  pCodeOp *temp = NULL;
+  symbol *lbl = NULL;
+
+  /* load the top byte into W and clear the padding bits */
+  pic16_emitpcode (POC_MOVFW, top);
+  pic16_emitpcode (POC_ANDLW, pic16_popGetLit (keep_mask));
+
+  if (SPEC_USIGN (spec))
+    {
+      pic16_emitpcode (POC_MOVWF, top);
+      return;
+    }
+
+  /* signed: replicate the sign bit into the padding bits */
+  temp = pic16_popGetTempReg (1);
+  pic16_emitpcode (POC_MOVWF, temp);
+  lbl = newiTempLabel (NULL);
+  pic16_emitpcode (POC_BTFSS,
+                   pic16_newpCodeOpBit (PCOR (temp)->r->name, sign_bit_pos, 0, PO_GPR_REGISTER));
+  pic16_emitpcode (POC_GOTO, pic16_popGetLabel (lbl->key));
+  pic16_emitpcode (POC_IORLW, pic16_popGetLit (padding_mask));
+  pic16_emitpLabel (lbl->key);
+  pic16_emitpcode (POC_MOVWF, top);
+  pic16_popReleaseTempReg (temp, 1);
+}
+
+/*-----------------------------------------------------------------*/
 /* pic16_genMinus - generates code for subtraction                       */
 /*-----------------------------------------------------------------*/
 void pic16_genMinus (iCode *ic)
 {
   int size, offset = 0, same=0;
-  unsigned long lit = 0L;
+  unsigned long long lit = 0;
 
     FENTRY;
   pic16_aopOp (IC_LEFT(ic),ic,FALSE);
@@ -1578,10 +1651,12 @@ void pic16_genMinus (iCode *ic)
   /* special cases :- */
   /* if both left & right are in bit space */
   if (AOP_TYPE(IC_LEFT(ic)) == AOP_CRY &&
-      AOP_TYPE(IC_RIGHT(ic)) == AOP_CRY) {
-    pic16_genPlusBits (ic);
-    goto release ;
-  }
+      AOP_TYPE(IC_RIGHT(ic)) == AOP_CRY)
+    {
+      pic16_genPlusBits (ic);
+      pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
+      goto release ;
+    }
 
   /* if I can do an decrement instead
      of subtract then GOOD for ME */
@@ -1595,7 +1670,7 @@ void pic16_genMinus (iCode *ic)
     /* Add a literal to something else */
 
     lit = ulFromVal (AOP(IC_RIGHT(ic))->aopu.aop_lit);
-    lit = - (long)lit;
+    lit = -lit;
 
     genAddLit ( ic,  lit);
   } else if(AOP_TYPE(IC_RIGHT(ic)) == AOP_CRY) {
@@ -1626,7 +1701,7 @@ void pic16_genMinus (iCode *ic)
                 pic16_emitpcode(POC_MOVLW , pic16_popGetLit(1));
                 pic16_emitpcode(POC_XORWF , pic16_popGet(AOP(IC_RIGHT(ic)),0));
               }
-            }else{
+            } else {
               pic16_emitpcode(POC_BCF ,     pic16_popGet(AOP(IC_RESULT(ic)),0));
               if(lit & 1)
                 pic16_emitpcode(POC_BTFSS , pic16_popGet(AOP(IC_RIGHT(ic)),0));
@@ -1634,6 +1709,8 @@ void pic16_genMinus (iCode *ic)
                 pic16_emitpcode(POC_BTFSC , pic16_popGet(AOP(IC_RIGHT(ic)),0));
               pic16_emitpcode(POC_BSF ,     pic16_popGet(AOP(IC_RESULT(ic)),0));
             }
+
+            pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
             goto release;
           } else {
             pic16_emitpcode(POC_MOVLW , pic16_popGetLit(lit & 0xff));
@@ -1684,6 +1761,7 @@ void pic16_genMinus (iCode *ic)
         pic16_emitpcode(POC_MOVWF,  pic16_popGet(AOP(IC_RESULT(ic)),0));
         pic16_emitpcode(POC_INCF,   pic16_popGet(AOP(IC_RESULT(ic)),0));
       }
+      pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
       goto release;
     }
 
@@ -1730,8 +1808,20 @@ void pic16_genMinus (iCode *ic)
 
     if(AOP_TYPE(IC_LEFT(ic)) == AOP_ACC) {
       DEBUGpic16_emitcode ("; ***","%s  %d",__FUNCTION__,__LINE__);
-      pic16_emitpcode(POC_SUBFW, pic16_popGet(AOP(IC_RIGHT(ic)),0));
-      pic16_emitpcode(POC_SUBLW, pic16_popGetLit(0));
+      if (pic16_isLitOp (IC_RIGHT(ic)))
+        {
+          /* right operand is an immediate (e.g. a rematerialized &array[i]);
+           it cannot be used as a file operand, so save the left operand
+           (in WREG) in PRODL and subtract the immediate from it */
+          pic16_emitpcode(POC_MOVWF, pic16_popCopyReg (&pic16_pc_prodl));
+          pic16_mov2w(AOP(IC_RIGHT(ic)),0);
+          pic16_emitpcode(POC_SUBFW, pic16_popCopyReg (&pic16_pc_prodl));
+        }
+      else
+        {
+          pic16_emitpcode(POC_SUBFW, pic16_popGet(AOP(IC_RIGHT(ic)),0));
+          pic16_emitpcode(POC_SUBLW, pic16_popGetLit(0));
+        }
       if ( AOP_TYPE(IC_RESULT(ic)) != AOP_ACC)
         pic16_emitpcode(POC_MOVWF,pic16_popGet(AOP(IC_RESULT(ic)),0));
     } else {
@@ -1743,11 +1833,17 @@ void pic16_genMinus (iCode *ic)
         if (pic16_sameRegs(AOP(IC_LEFT(ic)), AOP(IC_RESULT(ic))) )
           pic16_emitpcode(POC_SUBWF, pic16_popGet(AOP(IC_LEFT(ic)),0));
         else {
-          if( (AOP_TYPE(IC_LEFT(ic)) == AOP_LIT) ) {
-            pic16_emitpcode(POC_SUBLW, pic16_popGet(AOP(IC_LEFT(ic)),0));
-          } else {
-            pic16_emitpcode(POC_SUBFW, pic16_popGet(AOP(IC_LEFT(ic)),0));
-          }
+          if( (AOP_TYPE(IC_LEFT(ic)) == AOP_LIT) || pic16_isLitOp(IC_LEFT(ic)) )
+            {
+              /* left operand is a literal or an immediate (e.g. a
+               rematerialized &array[i]); SUBLW works for both, whereas
+               the file-operand forms below would read memory */
+              pic16_emitpcode(POC_SUBLW, pic16_popGet(AOP(IC_LEFT(ic)),0));
+            }
+          else
+            {
+              pic16_emitpcode(POC_SUBFW, pic16_popGet(AOP(IC_LEFT(ic)),0));
+            }
           if ( AOP_TYPE(IC_RESULT(ic)) != AOP_ACC) {
             if ( AOP_TYPE(IC_RESULT(ic)) == AOP_CRY) {
               pic16_emitpcode(POC_BCF ,   pic16_popGet(AOP(IC_RESULT(ic)),0));
@@ -1788,6 +1884,17 @@ void pic16_genMinus (iCode *ic)
       }
       if (pic16_sameRegs(AOP(IC_LEFT(ic)), AOP(IC_RESULT(ic)))) {
         pic16_emitpcode(POC_SUBWFB_D1, pic16_popGet(AOP(IC_RESULT(ic)),offset));
+      } else if (offset < AOP_SIZE(IC_LEFT(ic)) && pic16_isLitOp (IC_LEFT(ic))) {
+        /* left operand is an immediate (e.g. a rematerialized &array[i]);
+           it cannot be used as a file operand, so save the right byte
+           (already in WREG and not clobbered by the MOVWF/MOVLW/MOVF
+           below) in PRODL and route the left byte through the result */
+        pic16_emitpcode(POC_MOVWF, pic16_popCopyReg (&pic16_pc_prodl));
+        pic16_mov2w(AOP(IC_LEFT(ic)),offset);
+        pic16_emitpcode(POC_MOVWF, pic16_popGet(AOP(IC_RESULT(ic)),offset));
+        pic16_emitpcode(POC_MOVFW, pic16_popCopyReg (&pic16_pc_prodl));
+        pic16_emitpcode(POC_SUBWFB_D0, pic16_popGet(AOP(IC_RESULT(ic)),offset));
+        pic16_emitpcode(POC_MOVWF, pic16_popGet(AOP(IC_RESULT(ic)),offset));
       } else if (offset < AOP_SIZE(IC_LEFT(ic))) {
         pic16_emitpcode(POC_SUBWFB_D0,  pic16_popGet(AOP(IC_LEFT(ic)),offset));
         pic16_emitpcode(POC_MOVWF,  pic16_popGet(AOP(IC_RESULT(ic)),offset));
@@ -1808,6 +1915,7 @@ void pic16_genMinus (iCode *ic)
   //    adjustArithmeticResult(ic);
 
  release:
+  pic16_maskBitIntTop (IC_RESULT (ic), operandType (IC_RESULT (ic)));
   pic16_freeAsmop(IC_LEFT(ic),NULL,ic,(RESULTONSTACK(ic) ? FALSE : TRUE));
   pic16_freeAsmop(IC_RIGHT(ic),NULL,ic,(RESULTONSTACK(ic) ? FALSE : TRUE));
   pic16_freeAsmop(IC_RESULT(ic),NULL,ic,TRUE);

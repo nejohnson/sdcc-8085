@@ -1853,9 +1853,7 @@ pic14, pic16: structures\c
 .IND "struct"
  and unions\c
 .IND "union"
- cannot be passed as function parameters
-.LI
-pic14, pic16: they cannot be a return value\c
+ cannot be passed as function parameters and cannot be a return value\c
 .IND "return value"
  from a function, e.g.:
 .DS I
@@ -1952,9 +1950,7 @@ pic14, pic16: structures\c
 .IND "struct"
  and unions\c
 .IND "union"
- cannot be passed as function parameters
-.LI
-hc08, s08, mos6502, pic14, pic16: they cannot be a return value\c
+ cannot be passed as function parameters and cannot be a return value\c
 .IND "return value"
  from a function, e.g.:
 .DS I

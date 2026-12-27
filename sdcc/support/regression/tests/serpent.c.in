@@ -57,7 +57,6 @@
 
 typedef uint_fast8_t uint_t;
 
-#if !defined(__SDCC_f8) // Bug #3907.
 #ifndef LACK_OF_MEMORY
 /**
  * Copyright (C) 2010-2025 Oryx Embedded SARL. All rights reserved.
@@ -649,11 +648,9 @@ const struct test
       },
     };
 #endif
-#endif
 
 void testSerpent (void)
 {
-#if !defined(__SDCC_f8) // Bug #3907.
 #ifndef LACK_OF_MEMORY
   SerpentContext context;
   unsigned int i;
@@ -662,12 +659,10 @@ void testSerpent (void)
     {
       serpentInit(&context, test_data[i].key, test_data[i].key_length);
 #ifndef __SDCC_ds390 // Bug #3905
-#if !defined(__SDCC_stm8) // Bug #3906
 #if defined(OP_encrypt)
       unsigned char scratch[16];
       serpentEncryptBlock(&context, test_data[i].text_plain, scratch);
       ASSERT (!memcmp (scratch, test_data[i].text_cipher, sizeof (scratch)));
-#endif
 #endif
 
 #if defined(OP_decrypt)
@@ -677,7 +672,6 @@ void testSerpent (void)
 #endif
 #endif
     }
-#endif
 #endif
 }
 
