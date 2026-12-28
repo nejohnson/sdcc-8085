@@ -563,6 +563,7 @@ adjustStack (int n)
             {
               emitcode ("pulh", "");      /* 1 byte,  3 cycles */
               regalloc_dry_run_cost++;
+              hc08_dirtyReg (hc08_reg_h, false);
             }
           else
             {
@@ -3151,8 +3152,8 @@ asmopToBool (asmop *aop, bool resultInA)
             }
           else
             {
-              emitcode ("tst", "%s", aopAdrStr (aop, 0, false));
-              regalloc_dry_run_cost += ((aop->type == AOP_DIR || aop->type == AOP_IMMD) ? 2 : 3);
+              /* TST cannot encode a stack displacement larger than one byte. */
+              rmwWithAop ("tst", aop, 0);
             }
           break;
         }
@@ -3168,11 +3169,11 @@ asmopToBool (asmop *aop, bool resultInA)
           else
             {
               tlbl = (regalloc_dry_run ? 0 : newiTempLabel (NULL));
-              emitcode ("tst", "%s", aopAdrStr (aop, 0, false));
+              rmwWithAop ("tst", aop, 0);
               if (!regalloc_dry_run)
                 emitcode ("bne", "%05d$", labelKey2num (tlbl->key));
-              emitcode ("tst", "%s", aopAdrStr (aop, 1, false));
-              regalloc_dry_run_cost += 4;
+              regalloc_dry_run_cost += 2;
+              rmwWithAop ("tst", aop, 1);
               if (!regalloc_dry_run)
                 emitLabel (tlbl);
               break;

@@ -856,25 +856,19 @@ printIvalType (symbol * sym, sym_link * type, initList * ilist, struct dbuf_s *o
     {
       checkConstexprIntegerInitialiser (type, ilist);
       checkConstexprBoolInitialiser (type, ilist);
+      checkConstexprIntToFloatInitialiser (type, ilist);
     }
 
   /* if initList is deep */
   if (ilist && (ilist->type == INIT_DEEP))
     ilist = ilist->init.deep;
 
-  val = list2val (ilist, FALSE);
+  val = list2val (ilist, false);
+  /* A string literal cast to an integer, (unsigned long) "AAA", comes
+     back as a literal whose symbol is the string:  its value is the
+     string's address, which initPointer() below emits.  An enumerator's
+     symbol is itself a constant, and its value is the number. */
   if (val && val->sym && !IS_LITERAL (val->sym->etype))
-    /* list2val() (via constExprValue()'s "literal array in code segment"
-       case) can return a value that's really a symbol's address - e.g.
-       a scalar initialized from a string literal cast to an integer
-       type, (unsigned long)"AAA" - marked SPEC_SCLS S_LITERAL even
-       though it isn't a genuine numeric constant. Falling through below
-       would hand it to valCastLiteral()/ulFromVal(), which extracts
-       garbage instead of the address (upstream bug #3973). Discard it
-       here so the initPointer() fallback just below - already correct,
-       and already exactly what a symbol-address initializer needs -
-       gets a chance to run instead.  A symbol that is itself a constant,
-       an enumerator, carries its value and stays on the literal path. */
     val = NULL;
 
   if (!val)
@@ -1860,20 +1854,19 @@ printIvalPtr (symbol *sym, sym_link *type, initList *ilist, struct dbuf_s *oBuf)
       printFromToType (val->type, type);
     }
 
+  /* Named literals, such as strings and __func__, carry a symbol name
+     and a host pointer in their numeric CVAL.  Emit the symbol reference
+     and retain the referenced string even for non-character pointers. */
+  if (IS_LITERAL (val->etype) && val->name[0])
+    {
+      printIvalCharPtr (sym, type, val, oBuf);
+      return;
+    }
+
   const bool use_ret = TARGET_PDK_LIKE && !TARGET_IS_PDK16;
 
-  /* if val is literal - but constExprValue()'s own "literal array in code
-     segment" case (a string literal) also marks its SPEC_SCLS S_LITERAL
-     even though val->sym genuinely points at the literal's own symbol, so
-     IS_LITERAL alone can't tell a true numeric pointer constant (no
-     symbol at all) apart from a symbol's address that merely happens to
-     carry that same storage class - require !val->sym too, or a pointer
-     to a string literal gets its address's bytes individually
-     reinterpreted as if they were a plain numeric value instead of being
-     emitted as a reference to the symbol (upstream bug #3973).  An
-     enumerator's symbol is itself a constant, and its value is the
-     number. */
-  if (IS_LITERAL (val->etype) && (!val->sym || IS_LITERAL (val->sym->etype)))
+  /* if val is literal */
+  if (IS_LITERAL (val->etype))
     {
       switch (getSize (type))
         {

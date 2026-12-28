@@ -4194,9 +4194,9 @@ cheapMove (asmop *to, int to_offset, asmop *from, int from_offset, bool a_dead)
       spillPair (PAIR_HL);
       cheapMove (to, to_offset, ASMOP_HL, from_offset, a_dead);
       if (aopInReg (to, to_offset, L_IDX))
-        poppairwithsavedreg (PAIR_HL, H_IDX, A_IDX);
-      else if (aopInReg (to, to_offset, H_IDX))
         poppairwithsavedreg (PAIR_HL, L_IDX, A_IDX);
+      else if (aopInReg (to, to_offset, H_IDX))
+        poppairwithsavedreg (PAIR_HL, H_IDX, A_IDX);
       else
         _pop (PAIR_HL);
 
@@ -8962,7 +8962,8 @@ genEor (const iCode *ic, iCode *ifx, asmop *result_aop, asmop *left_aop, asmop *
             emit3_o (A_XOR, ASMOP_A, 0, left_aop, offset);
           else
             {
-              cheapMove (ASMOP_A, 0, left_aop, offset, true);
+              bool hl_dead = isRegDead (HL_IDX, ic) && left_aop->regs[L_IDX] <= offset && left_aop->regs[H_IDX] <= offset;
+              genMove_o (ASMOP_A, 0, left_aop, offset, 1, true, hl_dead, false, true);
               emit3_o (A_XOR, ASMOP_A, 0, right_aop, offset);
             }
           if (ifx)              /* emit jmp only, if it is actually used * */
@@ -10216,6 +10217,7 @@ gencjneshort (operand *left, operand *right, symbol *lbl, const iCode *ic)
            right->aop->type == AOP_HL ||
            right->aop->type == AOP_EXSTK ||
            right->aop->type == AOP_IMMD ||
+           right->aop->type == AOP_STL ||
            AOP_IS_PAIRPTR (right, PAIR_HL))
     {
       while (size--)
@@ -10655,7 +10657,8 @@ genAnd (const iCode *ic, iCode *ifx)
               if (!isRegDead (A_IDX, ic) || left->aop->regs[A_IDX] > offset || right->aop->regs[A_IDX] > offset)
                 UNIMPLEMENTED;
 
-              cheapMove (ASMOP_A, 0, left->aop, offset, true);
+              bool hl_dead = isRegDead (HL_IDX, ic) && left->aop->regs[L_IDX] <= offset && left->aop->regs[H_IDX] <= offset;
+              genMove_o (ASMOP_A, 0, left->aop, offset, 1, true, hl_dead, false, true);
               if (isLiteralBit (bytelit) == 0 || isLiteralBit (bytelit) == 7)
                 {
                   emit3 (isLiteralBit (bytelit) == 0 ? A_RRCA : A_RLCA, 0 , 0);
@@ -10918,7 +10921,8 @@ genOr (const iCode * ic, iCode * ifx)
 
           int bytelit = (lit >> (offset * 8)) & 0x0FFull;
 
-          cheapMove (ASMOP_A, 0, left->aop, offset, true);
+          bool hl_dead = isRegDead (HL_IDX, ic) && left->aop->regs[L_IDX] <= offset && left->aop->regs[H_IDX] <= offset;
+          genMove_o (ASMOP_A, 0, left->aop, offset, 1, true, hl_dead, false, true);
 
           if (bytelit != 0)
             emit3_o (A_OR, ASMOP_A, 0, right->aop, offset);
@@ -11008,7 +11012,7 @@ genOr (const iCode * ic, iCode * ifx)
           i = end;
           continue;
         }
-      else if (aopIsLitVal (left->aop, i, 1, 0xff) || aopIsLitVal (right->aop, i, 1, 0xff))
+      else if ((aopIsLitVal (left->aop, i, 1, 0xff) || aopIsLitVal (right->aop, i, 1, 0xff)) && !pushed_a)
         {
           int end;
           for(end = i; end < size && (aopIsLitVal (left->aop, end, 1, 0xff) || aopIsLitVal (right->aop, end, 1, 0xff)); end++);

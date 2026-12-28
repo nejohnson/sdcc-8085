@@ -2590,10 +2590,15 @@ optimizeOpWidth (eBBlock ** ebbs, int count)
                     }
                 }
 
+              /* Note: A pointer assignment (POINTER_SET) is a dead end for this
+                 traversal: Its result operand is the target address, which in
+                 general is unrelated to the loop counter (the counter may well
+                 only be the assigned value). Following the uses of the target
+                 address would just loop back to the assignment itself. */
               for (int i = 0;
                    i < 8 && uic &&
                    (uic->op == CAST && bitsForType (operandType (IC_RESULT (uic))) >= 16 ||
-                    uic->op == '=' || uic->op == '+' || uic->op == LEFT_OP ||
+                    uic->op == '=' && !POINTER_SET (uic) || uic->op == '+' || uic->op == LEFT_OP ||
                     uic->op == '*' && IS_OP_LITERAL (IC_RIGHT (uic)) && operandLitValue (IC_RIGHT (uic)) >= 1);
                    i++)
                 {
@@ -2638,7 +2643,7 @@ optimizeOpWidth (eBBlock ** ebbs, int count)
                 continue;
               if (uic->key == ic->key)
                 continue;
-              if (uic->op == '=')
+              if (uic->op == '=' && !POINTER_SET (uic))
                 {
                   uic->op = CAST;
                   continue;
@@ -3091,7 +3096,7 @@ optimizeCastCast (eBBlock **ebbs, int count)
                       if (!SPEC_USIGN (type1) && (mask >> (bitsForType (type1))))
                         continue;
 
-                      uic->right = operandFromValue (valCastLiteral (type1, operandLitValue (uic->right), operandLitValue (uic->right)), false);
+                      uic->right = operandFromValue (valCastLiteral (type1, operandLitValue (uic->right), operandLitValueUll (uic->right)), false);
                     }
                   else if (uic->op == CAST) /* Otherwise this use must be a second cast */
                     {
@@ -3216,8 +3221,8 @@ optimizeFinalCast (ebbIndex *ebbi)
   // puts the result of a 16-bit read from e generic pointer into dptr,
   // which codegen can't handle (it generated code where dpl is overwritten by
   // the lower byte of the result, then used as pointer once more).
-  // This also triggers a pic16 bug resulting in invalid asm code being generated.
-  const bool foldPointerCasts = !TARGET_MCS51_LIKE && !TARGET_IS_PIC16;
+  // This also used to trigger a pic16 bug resulting in invalid asm code being generated.
+  const bool foldPointerCasts = !TARGET_MCS51_LIKE;
 
   for (int i = 0; i < ebbi->count; i++)
     {
@@ -3297,6 +3302,11 @@ optimizeFinalCast (ebbIndex *ebbi)
                 }
               else
                 setOperandType (op, operandType (uic->left));*/
+
+              // Preserve the address attribute of the original PIC16 read.
+              if (TARGET_IS_PIC16 && uic->op == GET_VALUE_AT_ADDRESS)
+                op->isaddr = uic->left->isaddr;
+
               bitVectUnSetBit (OP_USES (uic->left), uic->key);
               uic->left = op;
               bitVectSetBit (OP_USES (uic->left), uic->key);
